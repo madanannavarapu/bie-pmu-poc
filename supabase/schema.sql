@@ -1,0 +1,105 @@
+-- BIE PMU Phase 1 — 5 core tables + RLS + private Storage bucket.
+-- Run this in the Supabase SQL editor. Safe to re-run.
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.datasets (
+  id uuid primary key default gen_random_uuid(),
+  uploader uuid not null references auth.users(id) on delete cascade,
+  report_type text not null,
+  file_name text not null,
+  storage_path text not null,
+  file_hash text not null,
+  version integer not null,
+  status text not null default 'UPLOADED',
+  stage text,
+  validation jsonb,
+  row_count integer,
+  created_at timestamptz not null default now(),
+  constraint datasets_version_key unique (uploader, report_type, version)
+);
+
+create table if not exists public.columns (
+  id uuid primary key default gen_random_uuid(),
+  dataset_id uuid not null references public.datasets(id) on delete cascade,
+  column_name text not null,
+  type_tag text not null default 'text',
+  position integer not null
+);
+
+create table if not exists public.rows (
+  id uuid primary key default gen_random_uuid(),
+  dataset_id uuid not null references public.datasets(id) on delete cascade,
+  version integer not null,
+  data jsonb not null
+);
+
+create table if not exists public.service_registry (
+  service_id integer primary key,
+  name text not null,
+  status text not null default 'CONDITIONAL',
+  report_types text[] not null default '{}'
+);
+
+create table if not exists public.audit_log (
+  id bigint generated always as identity primary key,
+  actor uuid references auth.users(id),
+  action text not null,
+  dataset_id uuid,
+  service_id integer,
+  detail text,
+  created_at timestamptz not null default now()
+);
+
+insert into public.service_registry (service_id, name, status, report_types)
+values (2, 'Deadline compliance monitoring', 'CONDITIONAL', array['AFFILIATION'])
+on conflict (service_id) do nothing;
+
+-- Row Level Security: the anon key is public, so RLS is the only protection.
+alter table public.datasets enable row level security;
+alter table public.columns enable row level security;
+alter table public.rows enable row level security;
+alter table public.service_registry enable row level security;
+alter table public.audit_log enable row level security;
+
+drop policy if exists datasets_select_own on public.datasets;
+drop policy if exists datasets_insert_own on public.datasets;
+drop policy if exists datasets_update_own on public.datasets;
+drop policy if exists datasets_delete_own on public.datasets;
+create policy datasets_select_own on public.datasets for select to authenticated using (auth.uid() = uploader);
+create policy datasets_insert_own on public.datasets for insert to authenticated with check (auth.uid() = uploader);
+create policy datasets_update_own on public.datasets for update to authenticated using (auth.uid() = uploader) with check (auth.uid() = uploader);
+create policy datasets_delete_own on public.datasets for delete to authenticated using (auth.uid() = uploader);
+
+drop policy if exists columns_own on public.columns;
+create policy columns_own on public.columns for all to authenticated
+  using (exists (select 1 from public.datasets d where d.id = dataset_id and d.uploader = auth.uid()))
+  with check (exists (select 1 from public.datasets d where d.id = dataset_id and d.uploader = auth.uid()));
+
+drop policy if exists rows_own on public.rows;
+create policy rows_own on public.rows for all to authenticated
+  using (exists (select 1 from public.datasets d where d.id = dataset_id and d.uploader = auth.uid()))
+  with check (exists (select 1 from public.datasets d where d.id = dataset_id and d.uploader = auth.uid()));
+
+drop policy if exists registry_read on public.service_registry;
+create policy registry_read on public.service_registry for select to authenticated using (true);
+
+drop policy if exists audit_read on public.audit_log;
+drop policy if exists audit_insert on public.audit_log;
+create policy audit_read on public.audit_log for select to authenticated using (true);
+create policy audit_insert on public.audit_log for insert to authenticated with check (auth.uid() = actor);
+
+-- Original files live in a private bucket, not in Postgres.
+insert into storage.buckets (id, name, public)
+values ('uploads', 'uploads', false)
+on conflict (id) do nothing;
+
+drop policy if exists uploads_read_own on storage.objects;
+drop policy if exists uploads_insert_own on storage.objects;
+drop policy if exists uploads_delete_own on storage.objects;
+create policy uploads_read_own on storage.objects for select to authenticated
+  using (bucket_id = 'uploads' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy uploads_insert_own on storage.objects for insert to authenticated
+  with check (bucket_id = 'uploads' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy uploads_delete_own on storage.objects for delete to authenticated
+  using (bucket_id = 'uploads' and (storage.foldername(name))[1] = auth.uid()::text);

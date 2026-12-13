@@ -1,0 +1,7 @@
+.env
+*.csv
+*.xlsx
+*.xls
+*.pdf
+node_modules/
+.DS_Store

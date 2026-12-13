@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIE PMU — Phase 1 POC</title>
+<style>
+  body{font-family:"Segoe UI",system-ui,sans-serif;margin:0;background:#f5f8fb;color:#16232f}
+  header{background:#0b2e4f;color:#fff;padding:16px 28px;display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:18px;margin:0}
+  .wrap{max-width:1100px;margin:24px auto;padding:0 20px}
+  .card{background:#fff;border:1px solid #dce4ec;border-radius:8px;padding:20px;margin-bottom:18px}
+  h2{font-size:17px;color:#0b2e4f;margin:0 0 12px}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  input[type=email],input[type=password],input[type=file]{padding:9px;border:1px solid #c7d2de;border-radius:5px;width:320px;max-width:100%}
+  button{background:#0b2e4f;color:#fff;border:0;border-radius:5px;padding:9px 16px;cursor:pointer;margin:8px 6px 0 0}
+  button:hover{background:#123e68}
+  button.ghost{background:#fff;color:#0b2e4f;border:1px solid #0b2e4f}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
+  th,td{border:1px solid #dce4ec;padding:7px 10px;text-align:left}
+  th{background:#eef3f8}
+  #log,#errors,#selftest_out{white-space:pre-wrap;font:13px/1.5 Consolas,monospace;margin-top:10px}
+  #errors{color:#b45309}
+  .muted{color:#5a6b7b;font-size:13px}
+  .tag{display:inline-block;background:#eef3f8;border-radius:12px;padding:3px 10px;font-size:12px;color:#123e68}
+</style>
+</head>
+<body>
+<header>
+  <h1>BIE PMU — Phase 1 POC</h1>
+  <div><span id="who" class="muted"></span> <button class="ghost" id="signout">Sign out</button></div>
+</header>
+
+<div class="wrap">
+  <div class="card" id="login">
+    <h2>Sign in (one tester)</h2>
+    <label>Email</label><input id="email" type="email" autocomplete="username">
+    <label>Password</label><input id="password" type="password" autocomplete="current-password">
+    <div><button id="signin">Sign in</button></div>
+    <p class="muted">Set SUPABASE_URL and SUPABASE_ANON_KEY in this file before use.</p>
+  </div>
+
+  <div class="card" id="app" hidden>
+    <h2>Upload a BIE report <span class="tag">Phase 1: affiliation reports only</span></h2>
+    <input id="file" type="file" accept=".csv,.xlsx,.xls">
+    <div><button id="upload">Upload &amp; process</button></div>
+    <div id="log"></div>
+    <div id="errors"></div>
+  </div>
+
+  <div class="card" id="service" hidden>
+    <h2>Service 2 — Deadline compliance monitoring</h2>
+    <p class="muted" id="version_label"></p>
+    <table id="by_status"></table>
+    <table id="by_district"></table>
+    <div><button id="download">Download report (CSV)</button></div>
+  </div>
+
+  <div class="card" id="diag">
+    <h2>Diagnostics</h2>
+    <button class="ghost" id="selftest">Run self-test</button>
+    <div id="selftest_out"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+/* ---------- configuration ---------- */
+const SUPABASE_URL = 'https://YOUR_PROJECT.supabase.co';
+const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const el = id => document.getElementById(id);
+let currentUser = null;
+let currentExport = null;
+
+function log(msg) { el('log').textContent += msg + '\n'; }
+function showError(msg) { el('errors').textContent = msg + '\n'; }
+
+/* ---------- pure processing functions (self-tested) ---------- */
+function classify(headers) {
+  const h = headers.join(' ').toLowerCase();
+  if (/affiliation|deficien|inspection|noc/.test(h)) return 'AFFILIATION';
+  if (/exam fee|fee collection|challan/.test(h)) return 'FEE';
+  if (/result|marks|passed percentage/.test(h)) return 'RESULT';
+  return 'UNKNOWN';
+}
+
+function tag(h) {
+  const s = String(h).toLowerCase();
+  if (/mobile|phone|contact/.test(s)) return 'mobile';
+  if (/roll/.test(s)) return 'roll';
+  if (/uid|aadhaar|child.?id/.test(s)) return 'uid';
+  if (/name/.test(s)) return 'name';
+  if (/date/.test(s)) return 'date';
+  if (/amount|fee|rs\.?|amount.collection/.test(s)) return 'amount';
+  if (/count|students|total/.test(s)) return 'count';
+  return 'text';
+}
+
+function findHeader(headers, needles) {
+  return headers.find(h => needles.some(n => String(h).toLowerCase().includes(n)));
+}
+
+function parseBuffer(ab) {
+  const wb = XLSX.read(ab, { type: 'array', cellDates: true, raw: false });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+  if (!rows.length) throw new Error('No data rows found in the first sheet');
+  return { headers: Object.keys(rows[0]), rows: rows };
+}
+
+function validate(headers, rows, type) {
+  const errors = [];
+  if (type !== 'AFFILIATION') {
+    errors.push('Phase 1 supports affiliation reports only. Detected: ' + type);
+    return errors;
+  }
+  const college = findHeader(headers, ['college']);
+  const district = findHeader(headers, ['district']);
+  const status = findHeader(headers, ['status']);
+  const missing = [];
+  if (!college) missing.push('college');
+  if (!district) missing.push('district');
+  if (!status) missing.push('status');
+  if (missing.length) {
+    errors.push('Missing required column(s): ' + missing.join(', '));
+    return errors;
+  }
+  const empty = rows.filter(r =>
+    !String(r[college] || '').trim() ||
+    !String(r[district] || '').trim() ||
+    !String(r[status] || '').trim()).length;
+  if (empty) errors.push(empty + ' row(s) have empty college, district or status');
+  const seen = new Set();
+  let dup = 0;
+  rows.forEach(r => {
+    const key = [college, district, status].map(c => String(r[c] || '').trim()).join('|');
+    if (seen.has(key)) dup++; else seen.add(key);
+  });
+  if (dup) errors.push(dup + ' duplicate row(s)');
+  return errors;
+}
+
+async function sha256(ab) {
+  if (!crypto.subtle) throw new Error('Open this page over http://localhost or HTTPS — hashing needs a secure context');
+  const buf = await crypto.subtle.digest('SHA-256', ab);
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function csvCell(v) {
+  const s = String(v == null ? '' : v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/* ---------- audit ---------- */
+async function audit(action, datasetId, detail) {
+  if (!currentUser) return;
+  await sb.from('audit_log').insert({
+    actor: currentUser.id, action: action,
+    dataset_id: datasetId || null, detail: detail || null
+  });
+}
+
+/* ---------- upload pipeline ---------- */
+async function handleUpload(file) {
+  el('errors').textContent = '';
+  el('log').textContent = '';
+  el('service').hidden = true;
+  try {
+    log('Reading ' + file.name);
+    const ab = await file.arrayBuffer();
+    const parsed = parseBuffer(ab);
+    log('Rows: ' + parsed.rows.length + ' | Columns: ' + parsed.headers.length);
+
+    const type = classify(parsed.headers);
+    log('Report type: ' + type);
+    if (type !== 'AFFILIATION') {
+      showError('Phase 1 only accepts affiliation reports. Detected: ' + type);
+      return;
+    }
+
+    const hash = await sha256(ab);
+    const { data: prev } = await sb.from('datasets')
+      .select('version').eq('report_type', type)
+      .order('version', { ascending: false }).limit(1);
+    const version = prev && prev.length ? prev[0].version + 1 : 1;
+    log('Version: ' + version);
+
+    const safeName = file.name.replace(/[^\w.\-]/g, '_');
+    const path = currentUser.id + '/' + safeName + '-v' + version;
+    const up = await sb.storage.from('uploads').upload(path, ab, {
+      contentType: file.type || 'application/octet-stream'
+    });
+    if (up.error) throw up.error;
+    log('Original preserved in Storage: ' + path);
+
+    const dsInsert = await sb.from('datasets').insert({
+      uploader: currentUser.id, report_type: type, file_name: file.name,
+      storage_path: path, file_hash: hash, version: version,
+      status: 'PROCESSING', stage: 'UPLOADED', row_count: parsed.rows.length
+    }).select().single();
+    if (dsInsert.error) throw dsInsert.error;
+    const ds = dsInsert.data;
+    await audit('UPLOADED', ds.id, file.name + ' v' + version);
+
+    const colInsert = await sb.from('columns').insert(parsed.headers.map((h, i) => ({
+      dataset_id: ds.id, column_name: h, type_tag: tag(h), position: i
+    })));
+    if (colInsert.error) throw colInsert.error;
+    log('Columns mapped and tagged');
+
+    for (let i = 0; i < parsed.rows.length; i += 300) {
+      const chunk = parsed.rows.slice(i, i + 300).map(r => ({
+        dataset_id: ds.id, version: version, data: r
+      }));
+      const rIns = await sb.from('rows').insert(chunk);
+      if (rIns.error) throw rIns.error;
+    }
+    log('Rows stored');
+
+    const errors = validate(parsed.headers, parsed.rows, type);
+    if (errors.length) {
+      await sb.from('datasets').update({
+        status: 'FAILED', stage: 'VALIDATING', validation: { errors: errors }
+      }).eq('id', ds.id);
+      await audit('VALIDATION_FAILED', ds.id, errors.join(' | '));
+      showError('Validation failed — original file preserved, data not used:\n- ' + errors.join('\n- '));
+      return;
+    }
+    log('Validation passed');
+    await sb.from('datasets').update({ status: 'VALIDATED', stage: 'VALIDATING' }).eq('id', ds.id);
+    await audit('VALIDATED', ds.id, 'no errors');
+
+    await sb.from('datasets').update({ status: 'SERVICES_UPDATED', stage: 'DONE' }).eq('id', ds.id);
+    await sb.from('service_registry').update({ status: 'DATA AVAILABLE' }).eq('service_id', 2);
+    await audit('SERVICES_UPDATED', ds.id, 'service 2 compliance board');
+    log('Service 2 updated');
+    await renderCompliance();
+  } catch (e) {
+    showError('Error: ' + (e && e.message ? e.message : String(e)));
+  }
+}
+
+/* ---------- service 2 ---------- */
+async function renderCompliance() {
+  const d = await sb.from('datasets')
+    .select('id, version, file_name, created_at')
+    .eq('report_type', 'AFFILIATION').eq('status', 'SERVICES_UPDATED')
+    .order('version', { ascending: false }).limit(1);
+  if (d.error) throw d.error;
+  if (!d.data.length) {
+    el('by_status').innerHTML = '<tr><th>No validated upload yet</th></tr>';
+    el('by_district').innerHTML = '';
+    return;
+  }
+  const ds = d.data[0];
+  const r = await sb.from('rows').select('data').eq('dataset_id', ds.id);
+  if (r.error) throw r.error;
+  const rows = r.data.map(x => x.data);
+  const headers = Object.keys(rows[0] || {});
+  const statusKey = findHeader(headers, ['status']);
+  const districtKey = findHeader(headers, ['district']);
+  const byStatus = {}, byDistrict = {};
+  rows.forEach(row => {
+    const s = String(row[statusKey] || '(blank)');
+    const dist = districtKey ? String(row[districtKey] || '(blank)') : '(none)';
+    byStatus[s] = (byStatus[s] || 0) + 1;
+    byDistrict[dist] = (byDistrict[dist] || 0) + 1;
+  });
+  el('version_label').textContent = 'Source: ' + ds.file_name + ' · version ' + ds.version + ' · ' + rows.length + ' rows';
+  el('by_status').innerHTML = '<tr><th>Status (as uploaded)</th><th>Count</th></tr>' +
+    Object.keys(byStatus).sort().map(k => '<tr><td>' + esc(k) + '</td><td>' + byStatus[k] + '</td></tr>').join('');
+  el('by_district').innerHTML = districtKey
+    ? '<tr><th>District</th><th>Count</th></tr>' +
+      Object.keys(byDistrict).sort().map(k => '<tr><td>' + esc(k) + '</td><td>' + byDistrict[k] + '</td></tr>').join('')
+    : '<tr><th>District column not present</th></tr>';
+  currentExport = { ds: ds, byStatus: byStatus, byDistrict: byDistrict, hasDistrict: !!districtKey };
+  el('service').hidden = false;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+}
+
+async function downloadCSV() {
+  if (!currentExport || !currentUser) { alert('No validated report yet'); return; }
+  const lines = [];
+  lines.push(['# BIE PMU export — Service 2 Deadline compliance monitoring'].map(csvCell).join(','));
+  lines.push(['# Exported by', currentUser.email, '|', new Date().toISOString(), '| dataset', currentExport.ds.id, 'v' + currentExport.ds.version].map(csvCell).join(','));
+  lines.push(['Status', 'Count'].map(csvCell).join(','));
+  Object.keys(currentExport.byStatus).sort().forEach(k => lines.push([k, currentExport.byStatus[k]].map(csvCell).join(',')));
+  if (currentExport.hasDistrict) {
+    lines.push([]);
+    lines.push(['District', 'Count'].map(csvCell).join(','));
+    Object.keys(currentExport.byDistrict).sort().forEach(k => lines.push([k, currentExport.byDistrict[k]].map(csvCell).join(',')));
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'service2_compliance_v' + currentExport.ds.version + '.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  await audit('EXPORT', currentExport.ds.id, 'service 2 CSV');
+}
+
+/* ---------- auth / UI ---------- */
+async function signIn() {
+  const { error } = await sb.auth.signInWithPassword({
+    email: el('email').value, password: el('password').value
+  });
+  if (error) showError(error.message);
+}
+async function signOut() { await sb.auth.signOut(); }
+
+function showApp(user) {
+  currentUser = user;
+  el('login').hidden = true;
+  el('app').hidden = false;
+  el('diag').hidden = false;
+  el('who').textContent = user.email;
+  renderCompliance();
+}
+function showLogin() {
+  currentUser = null;
+  el('login').hidden = false;
+  el('app').hidden = true;
+  el('service').hidden = true;
+  el('who').textContent = '';
+}
+
+function selfTest() {
+  const out = [];
+  const ok = (cond, msg) => out.push((cond ? 'PASS' : 'FAIL') + ' — ' + msg);
+  ok(classify(['College Name', 'District', 'Affiliation Status']) === 'AFFILIATION', 'classify affiliation report');
+  ok(classify(['Exam Fee Amount', 'Challan']) === 'FEE', 'classify fee report');
+  ok(tag('Student Mobile Number') === 'mobile', 'tag mobile column');
+  ok(tag('Roll No') === 'roll', 'tag roll column as text');
+  ok(tag('Aadhaar UID') === 'uid', 'tag uid column');
+  const errs = validate(['College', 'Status'], [{ College: 'X', Status: 'Ok' }], 'AFFILIATION');
+  ok(errs.some(e => e.indexOf('district') >= 0), 'validate missing district column');
+  ok(validate(['College', 'District', 'Status'],
+    [{ College: 'X', District: 'D', Status: 'Ok' }], 'AFFILIATION').length === 0, 'valid row has no errors');
+  el('selftest_out').textContent = out.join('\n');
+}
+
+el('signin').onclick = signIn;
+el('signout').onclick = signOut;
+el('upload').onclick = () => {
+  const f = el('file').files[0];
+  if (f) handleUpload(f);
+};
+el('download').onclick = downloadCSV;
+el('selftest').onclick = selfTest;
+
+sb.auth.onAuthStateChange((_event, session) => {
+  if (session && session.user) showApp(session.user); else showLogin();
+});
+sb.auth.getSession().then(({ data }) => {
+  if (data && data.session && data.session.user) showApp(data.session.user);
+  else showLogin();
+});
+</script>
+</body>
+</html>
