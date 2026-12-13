@@ -34,7 +34,7 @@
 </head>
 <body>
 <header>
-  <h1>BIE PMU — 29 services (device inventory added)</h1>
+  <h1>BIE PMU — 32 services</h1>
   <div><span id="who" class="muted"></span> <button class="ghost" id="signout">Sign out</button></div>
 </header>
 
@@ -55,7 +55,7 @@
   </div>
 
   <div class="card">
-    <h2>29 PMU services <span id="version_label" class="muted"></span></h2>
+    <h2>32 PMU services <span id="version_label" class="muted"></span></h2>
     <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
     <div class="grid" id="services"></div>
   </div>
@@ -89,6 +89,9 @@ let datasetCache = [];
 
 /* ---------- report families (order matters: DEVICE first) ---------- */
 const REPORT_TYPES = [
+  { type:'PRICE', kw:['unit price','purchase price','purchase order','price variance','purchase rate'], required:[] },
+  { type:'INVENTORY', kw:['opening balance','closing balance','stock register','stock in hand','consumption','quantity issued'], required:[] },
+  { type:'CONTRACT', kw:['contract','awarded work','milestone','delivery date','completion date','vendor performance'], required:[] },
   { type:'DEVICE', kw:['serial no. of ifp','ifp model','ifp','device name'], required:['district','college'] },
   { type:'AFFILIATION', kw:['affiliation','deficien','inspection','noc','show cause'], required:['college','district','status'] },
   { type:'FEE', kw:['exam fee','fee collection','fee confirmation','challan','recognition fee','excess fee','fee amount'], required:[] },
@@ -135,6 +138,9 @@ const SERVICES = [
   {id:39,name:'Welfare & scheme coverage',inputs:['WELFARE'],field:'status'},
   {id:40,name:'Exam logistics detail',inputs:['EXAM'],field:'centre'},
   {id:41,name:'Fee & payment status',inputs:['FEE'],field:'status'},
+  {id:43,name:'Procurement price variance',inputs:['PRICE'],field:'item'},
+  {id:44,name:'Inventory & stock movement',inputs:['INVENTORY'],field:'item'},
+  {id:45,name:'Contract & vendor performance',inputs:['CONTRACT'],field:'status'},
 ];
 
 /* ---------- pure functions ---------- */
@@ -407,13 +413,16 @@ function showLogin(){
 function selfTest(){
   const out=[]; const ok=(c,m)=>out.push((c?'PASS':'FAIL')+' — '+m);
   ok(classify(['District','College Code','Serial No. of IFP','IFP Model'])==='DEVICE','classify device inventory');
+  ok(classify(['Item Code','Unit Price','Vendor'])==='PRICE','classify price register');
+  ok(classify(['Item Name','Opening Balance','Closing Balance'])==='INVENTORY','classify stock register');
+  ok(classify(['Contract Ref','Milestone','Vendor'])==='CONTRACT','classify contract register');
   ok(classify(['College','District','Affiliation Status'])==='AFFILIATION','classify affiliation');
   ok(classify(['Exam Fee Amount','Challan No'])==='FEE','classify fee');
   ok(classify(['Result Data Dump','Marks'])==='RESULT','classify result');
   ok(tag('Student Mobile Number')==='mobile','tag mobile');
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
-  ok(SERVICES.length===29,'29 services registered');
+  ok(SERVICES.length===32,'32 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;
