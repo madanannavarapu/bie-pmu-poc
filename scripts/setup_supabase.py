@@ -11,9 +11,6 @@ import psycopg2
 
 PROJECT = "phmempuguttuwrjobmbo"
 PUBLISHABLE_KEY = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
-DB_HOST = "aws-0-ap-south-1.pooler.supabase.com"
-DB_PORT = 6543
-DB_USER = f"postgres.{PROJECT}"
 
 password = os.environ.get("SUPABASE_DB_PASSWORD")
 email = os.environ.get("TESTER_EMAIL")
@@ -24,15 +21,29 @@ if not all([password, email, tester_password]):
 schema_path = os.path.join(os.path.dirname(__file__), "..", "supabase", "schema.sql")
 schema = open(schema_path, encoding="utf-8").read()
 
-conn = psycopg2.connect(
-    host=DB_HOST,
-    port=DB_PORT,
-    dbname="postgres",
-    user=DB_USER,
-    password=password,
-    sslmode="require",
-    connect_timeout=30,
-)
+candidates = [
+    ("aws-0-ap-south-1.pooler.supabase.com", 6543, f"postgres.{PROJECT}"),
+    ("aws-0-ap-south-1.pooler.supabase.com", 5432, f"postgres.{PROJECT}"),
+    ("aws-1-ap-south-1.pooler.supabase.com", 6543, f"postgres.{PROJECT}"),
+    ("aws-2-ap-south-1.pooler.supabase.com", 6543, f"postgres.{PROJECT}"),
+    (f"db.{PROJECT}.supabase.co", 5432, "postgres"),
+]
+
+chosen = None
+for host, port, user in candidates:
+    try:
+        conn = psycopg2.connect(
+            host=host, port=port, dbname="postgres", user=user,
+            password=password, sslmode="require", connect_timeout=12,
+        )
+        chosen = (host, port, user)
+        print("CONNECTED_VIA", host, port, user)
+        break
+    except Exception as exc:
+        print("CONNECT_FAIL", host, port, type(exc).__name__, str(exc).strip()[:110])
+if not chosen:
+    raise SystemExit("No database connection variant worked")
+
 conn.autocommit = True
 try:
     with conn.cursor() as cur:
@@ -70,15 +81,9 @@ except urllib.error.HTTPError as exc:
     else:
         raise SystemExit(f"SIGNUP_FAILED {exc.code} {detail}")
 
-# Confirm email so password sign-in works without an email round trip.
 conn = psycopg2.connect(
-    host=DB_HOST,
-    port=DB_PORT,
-    dbname="postgres",
-    user=DB_USER,
-    password=password,
-    sslmode="require",
-    connect_timeout=30,
+    host=chosen[0], port=chosen[1], dbname="postgres", user=chosen[2],
+    password=password, sslmode="require", connect_timeout=12,
 )
 conn.autocommit = True
 try:
