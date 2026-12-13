@@ -30,6 +30,13 @@ jobs:
               print("BIE_REGION", d.get("region"))
               print("BIE_DB_HOST", (d.get("database") or {}).get("host"))
               print("BIE_REST_URL", d.get("rest_url"))
+              print("PROJ_KEYS", sorted(d.keys()))
+              db = d.get("database") or {}
+              print("DB_KEYS", sorted(db.keys()))
+              for k, v in db.items():
+                  if any(s in k.lower() for s in ("password", "secret", "key")):
+                      continue
+                  print("DB_FIELD", k, str(v)[:200])
           except urllib.error.HTTPError as e:
               print("DETAILS_HTTP", e.code)
           try:
