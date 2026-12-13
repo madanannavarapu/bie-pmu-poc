@@ -87,3 +87,21 @@ jobs:
               print("REST_HTTP", e.code, e.read().decode()[:300])
               raise
           PY
+
+      - name: Check anonymous RLS
+        run: |
+          python3 - <<'PY'
+          import json, urllib.error, urllib.request
+          base = "https://phmempuguttuwrjobmbo.supabase.co"
+          key = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
+          req = urllib.request.Request(
+              base + "/rest/v1/rows?select=data&limit=1",
+              headers={"apikey": key},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  data = json.load(r)
+              print("ANON_ROWS", len(data))
+          except urllib.error.HTTPError as e:
+              print("ANON_HTTP", e.code)
+          PY

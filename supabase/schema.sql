@@ -71,7 +71,13 @@ insert into public.service_registry (service_id, name, status, report_types) val
 (31,'Recount / revaluation tracking','CONDITIONAL',array['EXAM']),
 (32,'Supplementary exam cycle','CONDITIONAL',array['RESULT','EXAM']),
 (33,'Affiliation document review','CONDITIONAL',array['AFFILIATION','INFRASTRUCTURE']),
-(34,'Practical / vocational scheduling','CONDITIONAL',array['EXAM'])
+(34,'Practical / vocational scheduling','CONDITIONAL',array['EXAM']),
+(36,'Data quality & intake reconciliation','CONDITIONAL',array['ADMISSION']),
+(37,'Staffing & subject-mapping gap','CONDITIONAL',array['TEACHER']),
+(38,'Certificate backlog','CONDITIONAL',array['CERTIFICATE']),
+(39,'Welfare & scheme coverage','CONDITIONAL',array['WELFARE']),
+(40,'Exam logistics detail','CONDITIONAL',array['EXAM']),
+(41,'Fee & payment status','CONDITIONAL',array['FEE'])
 on conflict (service_id) do update set
   name = excluded.name, status = excluded.status, report_types = excluded.report_types;
 

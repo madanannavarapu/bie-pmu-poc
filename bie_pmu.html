@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BIE PMU — Phase 2 POC</title>
+<title>BIE PMU — Phase 3 POC</title>
 <style>
   body{font-family:"Segoe UI",system-ui,sans-serif;margin:0;background:#f5f8fb;color:#16232f}
   header{background:#0b2e4f;color:#fff;padding:14px 26px;display:flex;justify-content:space-between;align-items:center}
@@ -16,6 +16,7 @@
   button{background:#0b2e4f;color:#fff;border:0;border-radius:5px;padding:8px 14px;cursor:pointer;margin:6px 5px 0 0;font-size:13px}
   button:hover{background:#123e68}
   button.ghost{background:#fff;color:#0b2e4f;border:1px solid #0b2e4f}
+  button.danger{background:#b45309}
   table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
   th,td{border:1px solid #dce4ec;padding:5px 8px;text-align:left}
   th{background:#eef3f8}
@@ -27,13 +28,13 @@
   .badge.wait{background:#fdf0e0;color:#b45309}
   .badge.mock{background:#f2e8fb;color:#6b21a8}
   .muted{color:#5a6b7b;font-size:12px}
-  #log,#errors,#selftest_out{white-space:pre-wrap;font:12px/1.5 Consolas,monospace;margin-top:8px}
+  #log,#errors,#selftest_out,#delete_out{white-space:pre-wrap;font:12px/1.5 Consolas,monospace;margin-top:8px}
   #errors{color:#b45309}
 </style>
 </head>
 <body>
 <header>
-  <h1>BIE PMU — Phase 2 POC</h1>
+  <h1>BIE PMU — Phase 3 POC</h1>
   <div><span id="who" class="muted"></span> <button class="ghost" id="signout">Sign out</button></div>
 </header>
 
@@ -47,16 +48,24 @@
 
   <div class="card" id="app" hidden>
     <h2>Upload a BIE report</h2>
-    <p class="muted">Detected by column headers: affiliation · fee · result · admission · attendance · teacher · certificate · welfare · exam · infrastructure · grievance · SMS</p>
+    <p class="muted">Detected by column headers: affiliation · fee · result · exam · admission · attendance · teacher · certificate · welfare · infrastructure · grievance · SMS</p>
     <input id="file" type="file" accept=".csv,.xlsx,.xls">
     <div><button id="upload">Upload &amp; process</button><button class="ghost" id="refresh">Refresh services</button></div>
     <div id="log"></div><div id="errors"></div>
   </div>
 
   <div class="card">
-    <h2>20 PMU services <span id="version_label" class="muted"></span></h2>
-    <p class="muted">Statuses: DATA AVAILABLE (computed from uploads) · CONDITIONAL (waiting for a report) · MOCK (public data not yet loaded). A card existing is not proof of implementation.</p>
+    <h2>26 PMU services <span id="version_label" class="muted"></span></h2>
+    <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
     <div class="grid" id="services"></div>
+  </div>
+
+  <div class="card" id="data_card" hidden>
+    <h2>Uploaded datasets &amp; retention</h2>
+    <p class="muted">Delete marks the dataset, removes the original from Storage, deletes its rows and columns, then records the outcome in the audit log.</p>
+    <button class="ghost" id="refresh_data">Refresh datasets</button>
+    <table id="datasets"></table>
+    <div id="delete_out"></div>
   </div>
 
   <div class="card">
@@ -69,13 +78,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-/* ---------- config ---------- */
+/* ---------- config (CDN versions pinned: supabase-js 2.120.0, xlsx 0.18.5) ---------- */
 const SUPABASE_URL = 'https://phmempuguttuwrjobmbo.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const el = id => document.getElementById(id);
 let currentUser = null;
 let serviceCache = {};
+let datasetCache = [];
 
 /* ---------- report families ---------- */
 const REPORT_TYPES = [
@@ -93,7 +103,7 @@ const REPORT_TYPES = [
   { type:'SMS', kw:['sms','mobile'], required:[] },
 ];
 
-/* ---------- 20 services, one reusable engine ---------- */
+/* ---------- 26 services, one reusable engine ---------- */
 const SERVICES = [
   {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status'},
   {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'status'},
@@ -115,15 +125,20 @@ const SERVICES = [
   {id:32,name:'Supplementary exam cycle',inputs:['RESULT','EXAM'],field:'status'},
   {id:33,name:'Affiliation document review',inputs:['AFFILIATION','INFRASTRUCTURE'],field:'status'},
   {id:34,name:'Practical / vocational scheduling',inputs:['EXAM'],field:'status'},
+  {id:36,name:'Data quality & intake reconciliation',inputs:['ADMISSION'],field:'status'},
+  {id:37,name:'Staffing & subject-mapping gap',inputs:['TEACHER'],field:'status'},
+  {id:38,name:'Certificate backlog',inputs:['CERTIFICATE'],field:'status'},
+  {id:39,name:'Welfare & scheme coverage',inputs:['WELFARE'],field:'status'},
+  {id:40,name:'Exam logistics detail',inputs:['EXAM'],field:'centre'},
+  {id:41,name:'Fee & payment status',inputs:['FEE'],field:'status'},
 ];
 
 /* ---------- pure processing functions ---------- */
 function log(msg){ el('log').textContent += msg + '\n'; }
 function showError(msg){ el('errors').textContent = msg + '\n'; }
 function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]); }
-
 function classify(headers){
-  const h = headers.join(' ').toLowerCase();
+  const h=headers.join(' ').toLowerCase();
   for(const r of REPORT_TYPES){ if(r.kw.some(k=>h.includes(k))) return r.type; }
   return 'UNKNOWN';
 }
@@ -168,13 +183,12 @@ async function sha256(ab){
   return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 function csvCell(v){const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
-
 async function audit(action,datasetId,detail){
   if(!currentUser) return;
   await sb.from('audit_log').insert({actor:currentUser.id,action:action,dataset_id:datasetId||null,detail:detail||null});
 }
 
-/* ---------- upload pipeline (same engine for every report family) ---------- */
+/* ---------- upload pipeline ---------- */
 async function handleUpload(file){
   el('errors').textContent=''; el('log').textContent='';
   try{
@@ -186,7 +200,6 @@ async function handleUpload(file){
     if(type==='UNKNOWN'){ showError('Report type not recognised'); return; }
     const errors=validate(parsed.headers,parsed.rows,type);
     if(errors.length){ showError('Validation failed — nothing stored:\n- '+errors.join('\n- ')); return; }
-
     const hash=await sha256(ab);
     const {data:prev}=await sb.from('datasets').select('version').eq('report_type',type)
       .order('version',{ascending:false}).limit(1);
@@ -194,7 +207,6 @@ async function handleUpload(file){
     const path=currentUser.id+'/'+file.name.replace(/[^\w.\-]/g,'_')+'-v'+version;
     const up=await sb.storage.from('uploads').upload(path,ab,{contentType:file.type||'application/octet-stream'});
     if(up.error) throw up.error;
-
     const dsIns=await sb.from('datasets').insert({
       uploader:currentUser.id,report_type:type,file_name:file.name,storage_path:path,
       file_hash:hash,version:version,status:'PROCESSING',stage:'UPLOADED',row_count:parsed.rows.length
@@ -202,19 +214,14 @@ async function handleUpload(file){
     if(dsIns.error) throw dsIns.error;
     const ds=dsIns.data;
     await audit('UPLOADED',ds.id,type+' v'+version);
-    await sb.from('columns').insert(parsed.headers.map((h,i)=>({
-      dataset_id:ds.id,column_name:h,type_tag:tag(h),position:i
-    })));
+    await sb.from('columns').insert(parsed.headers.map((h,i)=>({dataset_id:ds.id,column_name:h,type_tag:tag(h),position:i})));
     for(let i=0;i<parsed.rows.length;i+=300){
-      const r=await sb.from('rows').insert(parsed.rows.slice(i,i+300).map(r=>({
-        dataset_id:ds.id,version:version,data:r
-      })));
+      const r=await sb.from('rows').insert(parsed.rows.slice(i,i+300).map(r=>({dataset_id:ds.id,version:version,data:r})));
       if(r.error) throw r.error;
     }
     await sb.from('datasets').update({status:'VALIDATED',stage:'VALIDATING'}).eq('id',ds.id);
     await sb.from('datasets').update({status:'SERVICES_UPDATED',stage:'DONE'}).eq('id',ds.id);
     await audit('SERVICES_UPDATED',ds.id,type+' v'+version);
-
     const {data:registry}=await sb.from('service_registry').select('service_id,report_types');
     if(registry){
       for(const s of registry){
@@ -224,7 +231,7 @@ async function handleUpload(file){
       }
     }
     log('Stored as '+type+' v'+version+'. Original preserved.');
-    await renderServices();
+    await refreshAll();
   }catch(e){ showError('Error: '+(e&&e.message?e.message:String(e))); }
 }
 
@@ -261,7 +268,7 @@ function groupRows(sets,field){
   return {groups:groups,total:total};
 }
 async function compute(svc,store){
-  if(svc.mock) return {status:'MOCK',groups:{},note:'Public data not loaded in Phase 2',sets:[]};
+  if(svc.mock) return {status:'MOCK',groups:{},note:'Public data not loaded in Phase 3',sets:[]};
   if(svc.audit){
     const {count,error}=await sb.from('audit_log').select('*',{count:'exact',head:true});
     if(error) throw error;
@@ -277,46 +284,40 @@ function compare(svc,store){
   if(svc.inputs.length!==1) return null;
   const versions=store[svc.inputs[0]]||[];
   if(versions.length<2) return null;
-  const latest=groupRows([versions[0]],svc.field).groups;
-  const prior=groupRows([versions[1]],svc.field).groups;
-  return {current:latest,previous:prior,curV:versions[0].dataset.version,prevV:versions[1].dataset.version};
+  return {current:groupRows([versions[0]],svc.field).groups,previous:groupRows([versions[1]],svc.field).groups,
+          curV:versions[0].dataset.version,prevV:versions[1].dataset.version};
 }
 async function renderServices(){
   const types=[...new Set(SERVICES.flatMap(s=>s.inputs))];
   const store=await loadStore(types);
-  const {data:reg}=await sb.from('service_registry').select('service_id,name,status');
-  const regMap={}; (reg||[]).forEach(r=>regMap[r.service_id]=r);
+  const {data:reg}=await sb.from('service_registry').select('service_id,status');
+  const regMap={}; (reg||[]).forEach(r=>regMap[r.service_id]=r.status);
   const regUpdates=[];
   el('services').innerHTML='';
   for(const svc of SERVICES){
     const res=await compute(svc,store);
     serviceCache[svc.id]={svc:svc,res:res,cmp:compare(svc,store)};
     const badge=res.status==='DATA AVAILABLE'?'data':res.status==='CONDITIONAL'?'wait':'mock';
-    const card=document.createElement('div');
-    card.className='svc';
+    const card=document.createElement('div'); card.className='svc';
     let html='<h3>'+svc.id+' · '+esc(svc.name)+'<span class="badge '+badge+'">'+res.status+'</span></h3>';
     html+='<div class="muted">'+esc(res.note)+'</div>';
     const cmp=serviceCache[svc.id].cmp;
     html+='<table><tr><th>Group</th><th>'+(cmp?'v'+cmp.curV:'Count')+'</th>'+(cmp?'<th>v'+cmp.prevV+'</th><th>Δ</th>':'')+'</tr>';
     Object.keys(res.groups).sort().forEach(k=>{
-      const cur=res.groups[k];
-      const prev=cmp?(cmp.previous[k]||0):null;
-      html+='<tr><td>'+esc(k)+'</td><td>'+cur+'</td>'+
-        (cmp?'<td>'+prev+'</td><td>'+(cur-prev>0?'+':'')+(cur-prev)+'</td>':'')+'</tr>';
+      const cur=res.groups[k]; const prev=cmp?(cmp.previous[k]||0):null;
+      html+='<tr><td>'+esc(k)+'</td><td>'+cur+'</td>'+(cmp?'<td>'+prev+'</td><td>'+(cur-prev>0?'+':'')+(cur-prev)+'</td>':'')+'</tr>';
     });
     if(!Object.keys(res.groups).length) html+='<tr><td colspan="4">No data yet</td></tr>';
     html+='</table><button onclick="downloadService('+svc.id+')">Download CSV</button>';
-    card.innerHTML=html;
-    el('services').appendChild(card);
-    if(regMap[svc.id] && regMap[svc.id].status!==res.status) regUpdates.push({id:svc.id,status:res.status});
+    card.innerHTML=html; el('services').appendChild(card);
+    if(regMap[svc.id] && regMap[svc.id]!==res.status) regUpdates.push({id:svc.id,status:res.status});
   }
-  for(const u of regUpdates){ await sb.from('service_registry').update({status:u.status}).eq('service_id',u.id); }
+  for(const u of regUpdates) await sb.from('service_registry').update({status:u.status}).eq('service_id',u.id);
   el('version_label').textContent='· refreshed '+new Date().toLocaleTimeString();
 }
 async function downloadService(id){
   const item=serviceCache[id]; if(!item) return;
-  const {svc,res,cmp}=item;
-  const lines=[];
+  const {svc,res,cmp}=item; const lines=[];
   lines.push(['# BIE PMU export — Service '+svc.id+' '+svc.name].map(csvCell).join(','));
   lines.push(['# Exported by',currentUser.email,'|',new Date().toISOString(),'| status',res.status].map(csvCell).join(','));
   lines.push(['Group',cmp?'v'+cmp.curV:'Count',cmp?'v'+cmp.prevV:'',cmp?'Delta':''].map(csvCell).join(','));
@@ -330,6 +331,43 @@ async function downloadService(id){
   await audit('EXPORT',null,'service '+svc.id);
 }
 
+/* ---------- datasets & retention ---------- */
+async function renderDatasets(){
+  const {data:d,error}=await sb.from('datasets')
+    .select('id,report_type,file_name,version,row_count,status,storage_path')
+    .order('created_at',{ascending:false});
+  if(error){ el('datasets').innerHTML='<tr><td>'+esc(error.message)+'</td></tr>'; return; }
+  datasetCache=d||[];
+  let html='<tr><th>Report</th><th>Type</th><th>Ver</th><th>Rows</th><th>Status</th><th></th></tr>';
+  datasetCache.forEach((ds,i)=>{
+    html+='<tr><td>'+esc(ds.file_name)+'</td><td>'+esc(ds.report_type)+'</td><td>'+ds.version+'</td><td>'+ds.row_count+'</td><td>'+esc(ds.status)+'</td>'+
+      '<td><button class="danger" onclick="deleteDataset('+i+')">Delete</button></td></tr>';
+  });
+  if(!datasetCache.length) html+='<tr><td colspan="6">No uploads yet</td></tr>';
+  el('datasets').innerHTML=html;
+}
+async function deleteDataset(i){
+  const ds=datasetCache[i]; if(!ds) return;
+  el('delete_out').textContent='Deleting '+ds.report_type+' v'+ds.version+'...';
+  try{
+    await sb.from('datasets').update({status:'DELETE_PENDING'}).eq('id',ds.id);
+    await audit('DELETE_PENDING',ds.id,ds.report_type+' v'+ds.version);
+    const rem=await sb.storage.from('uploads').remove([ds.storage_path]);
+    if(rem.error) throw rem.error;
+    await sb.from('rows').delete().eq('dataset_id',ds.id);
+    await sb.from('columns').delete().eq('dataset_id',ds.id);
+    const del=await sb.from('datasets').delete().eq('id',ds.id);
+    if(del.error) throw del.error;
+    await audit('DELETED',ds.id,'original removed from Storage; rows and columns removed');
+    el('delete_out').textContent='Deleted '+ds.report_type+' v'+ds.version+'. Original file and rows removed.';
+  }catch(e){
+    await audit('DELETE_FAILED',ds.id,String(e&&e.message?e.message:e).slice(0,200));
+    el('delete_out').textContent='Delete failed: '+(e&&e.message?e.message:String(e));
+  }
+  await refreshAll();
+}
+async function refreshAll(){ await renderServices(); await renderDatasets(); }
+
 /* ---------- auth / UI ---------- */
 async function signIn(){
   const {error}=await sb.auth.signInWithPassword({email:el('email').value,password:el('password').value});
@@ -337,10 +375,14 @@ async function signIn(){
 }
 async function signOut(){ await sb.auth.signOut(); }
 function showApp(user){
-  currentUser=user; el('login').hidden=true; el('app').hidden=false; el('who').textContent=user.email;
-  renderServices();
+  currentUser=user; el('login').hidden=true; el('app').hidden=false;
+  el('data_card').hidden=false; el('who').textContent=user.email;
+  refreshAll();
 }
-function showLogin(){currentUser=null;el('login').hidden=false;el('app').hidden=true;el('who').textContent='';}
+function showLogin(){
+  currentUser=null; el('login').hidden=false; el('app').hidden=true;
+  el('data_card').hidden=true; el('who').textContent='';
+}
 function selfTest(){
   const out=[]; const ok=(c,m)=>out.push((c?'PASS':'FAIL')+' — '+m);
   ok(classify(['College','District','Affiliation Status'])==='AFFILIATION','classify affiliation');
@@ -349,12 +391,12 @@ function selfTest(){
   ok(tag('Student Mobile Number')==='mobile','tag mobile');
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
-  ok(SERVICES.length===20,'20 services registered');
+  ok(SERVICES.length===26,'26 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;
 el('upload').onclick=()=>{const f=el('file').files[0];if(f)handleUpload(f);};
-el('refresh').onclick=renderServices; el('selftest').onclick=selfTest;
+el('refresh').onclick=refreshAll; el('refresh_data').onclick=renderDatasets; el('selftest').onclick=selfTest;
 sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin();});
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
 </script>
