@@ -12,14 +12,34 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, urllib.error, urllib.request
           token = os.environ["SUPABASE_ACCESS_TOKEN"]
-          req = urllib.request.Request(
-              "https://api.supabase.com/v1/projects",
-              headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
-          )
-          with urllib.request.urlopen(req, timeout=30) as r:
-              projects = json.load(r)
+          h = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+          def get(path):
+              req = urllib.request.Request("https://api.supabase.com" + path, headers=h)
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+          projects = get("/v1/projects")
           for p in projects:
               print("PROJECT", p.get("name"), "|", p.get("id"), "|", p.get("status"), "|", p.get("region"))
+          ref = "phmempuguttuwrjobmbo"
+          try:
+              d = get("/v1/projects/" + ref)
+              print("BIE_NAME", d.get("name"))
+              print("BIE_STATUS", d.get("status"))
+              print("BIE_REGION", d.get("region"))
+              print("BIE_DB_HOST", (d.get("database") or {}).get("host"))
+              print("BIE_REST_URL", d.get("rest_url"))
+          except urllib.error.HTTPError as e:
+              print("DETAILS_HTTP", e.code)
+          try:
+              keys = get("/v1/projects/" + ref + "/api-keys")
+              for k in keys:
+                  name = str(k.get("name") or k.get("type") or "")
+                  if "service" in name.lower():
+                      print("KEY", name, "[hidden]")
+                  else:
+                      print("KEY", name, k.get("key") or k.get("value") or k.get("api_key"))
+          except urllib.error.HTTPError as e:
+              print("KEYS_HTTP", e.code, e.read().decode()[:150])
           PY
