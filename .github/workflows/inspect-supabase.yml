@@ -52,3 +52,30 @@ jobs:
           except urllib.error.HTTPError as e:
               print("KEYS_HTTP", e.code, e.read().decode()[:150])
           PY
+
+      - name: Verify tester login and REST access
+        env:
+          TESTER_EMAIL: ${{ secrets.TESTER_EMAIL }}
+          TESTER_PASSWORD: ${{ secrets.TESTER_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          base = "https://phmempuguttuwrjobmbo.supabase.co"
+          key = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
+          body = json.dumps({"email": os.environ["TESTER_EMAIL"], "password": os.environ["TESTER_PASSWORD"]}).encode()
+          req = urllib.request.Request(
+              base + "/auth/v1/token?grant_type=password",
+              data=body, method="POST",
+              headers={"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=30) as r:
+              auth = json.load(r)
+          print("LOGIN_OK", auth.get("user", {}).get("id"))
+          req = urllib.request.Request(
+              base + "/rest/v1/service_registry?select=service_id,name,status",
+              headers={"apikey": key, "Authorization": "Bearer " + auth["access_token"]},
+          )
+          with urllib.request.urlopen(req, timeout=30) as r:
+              rows = json.load(r)
+          print("REST_ROWS", len(rows), rows)
+          PY
