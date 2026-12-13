@@ -68,14 +68,22 @@ jobs:
               data=body, method="POST",
               headers={"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"},
           )
-          with urllib.request.urlopen(req, timeout=30) as r:
-              auth = json.load(r)
-          print("LOGIN_OK", auth.get("user", {}).get("id"))
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  auth = json.load(r)
+              print("LOGIN_OK", auth.get("user", {}).get("id"))
+          except urllib.error.HTTPError as e:
+              print("LOGIN_HTTP", e.code, e.read().decode()[:300])
+              raise
           req = urllib.request.Request(
               base + "/rest/v1/service_registry?select=service_id,name,status",
               headers={"apikey": key, "Authorization": "Bearer " + auth["access_token"]},
           )
-          with urllib.request.urlopen(req, timeout=30) as r:
-              rows = json.load(r)
-          print("REST_ROWS", len(rows), rows)
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  rows = json.load(r)
+              print("REST_ROWS", len(rows), rows)
+          except urllib.error.HTTPError as e:
+              print("REST_HTTP", e.code, e.read().decode()[:300])
+              raise
           PY
