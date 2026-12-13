@@ -13,7 +13,7 @@ PROJECT = "phmempuguttuwrjobmbo"
 PUBLISHABLE_KEY = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
 DB_HOST = "aws-0-ap-south-1.pooler.supabase.com"
 DB_PORT = 6543
-DB_USER = f"postgres.{PROJECT}"
+DB_USER = "postgres"
 
 password = os.environ.get("SUPABASE_DB_PASSWORD")
 email = os.environ.get("TESTER_EMAIL")
