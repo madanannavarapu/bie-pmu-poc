@@ -51,9 +51,29 @@ create table if not exists public.audit_log (
   created_at timestamptz not null default now()
 );
 
-insert into public.service_registry (service_id, name, status, report_types)
-values (2, 'Deadline compliance monitoring', 'CONDITIONAL', array['AFFILIATION'])
-on conflict (service_id) do nothing;
+insert into public.service_registry (service_id, name, status, report_types) values
+(2,'Deadline compliance monitoring','CONDITIONAL',array['AFFILIATION']),
+(4,'College performance reporting','CONDITIONAL',array['RESULT','AFFILIATION']),
+(5,'Pending items & renewals','CONDITIONAL',array['AFFILIATION']),
+(6,'Fee reconciliation','CONDITIONAL',array['FEE']),
+(9,'CAG audit preparation','CONDITIONAL',array['AFFILIATION','FEE']),
+(10,'Academic calendar management','CONDITIONAL',array['EXAM','AFFILIATION']),
+(12,'Eligibility / equivalency tracking','CONDITIONAL',array['CERTIFICATE']),
+(13,'NEP implementation advisory','MOCK',array[]::text[]),
+(14,'MIS & predictive analytics','MOCK',array[]::text[]),
+(15,'Result compilation tracking','CONDITIONAL',array['RESULT']),
+(23,'Data privacy / IT Act compliance','CONDITIONAL',array['AUDIT']),
+(25,'District coordination review','CONDITIONAL',array['AFFILIATION','RESULT']),
+(26,'Board meeting support','CONDITIONAL',array['AFFILIATION','RESULT','FEE']),
+(27,'Hall ticket tracking','CONDITIONAL',array['EXAM']),
+(28,'Exam centre allocation analysis','CONDITIONAL',array['EXAM']),
+(29,'Invigilator deployment roster','CONDITIONAL',array['EXAM']),
+(31,'Recount / revaluation tracking','CONDITIONAL',array['EXAM']),
+(32,'Supplementary exam cycle','CONDITIONAL',array['RESULT','EXAM']),
+(33,'Affiliation document review','CONDITIONAL',array['AFFILIATION','INFRASTRUCTURE']),
+(34,'Practical / vocational scheduling','CONDITIONAL',array['EXAM'])
+on conflict (service_id) do update set
+  name = excluded.name, status = excluded.status, report_types = excluded.report_types;
 
 -- PostgREST needs table-level grants in addition to RLS policies.
 grant usage on schema public to authenticated, anon;
