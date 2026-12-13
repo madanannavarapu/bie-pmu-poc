@@ -1,0 +1,22 @@
+name: Setup Supabase (Phase 1)
+
+# Manual only. Safe to re-run: schema.sql is idempotent and the tester login is upserted.
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install psycopg2-binary==2.9.9
+      - name: Apply schema and create tester
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          TESTER_EMAIL: ${{ secrets.TESTER_EMAIL }}
+          TESTER_PASSWORD: ${{ secrets.TESTER_PASSWORD }}
+        run: python scripts/setup_supabase.py
