@@ -55,6 +55,13 @@ insert into public.service_registry (service_id, name, status, report_types)
 values (2, 'Deadline compliance monitoring', 'CONDITIONAL', array['AFFILIATION'])
 on conflict (service_id) do nothing;
 
+-- PostgREST needs table-level grants in addition to RLS policies.
+grant usage on schema public to authenticated, anon;
+grant select, insert, update, delete on public.datasets, public.columns, public.rows to authenticated;
+grant select on public.service_registry to authenticated, anon;
+grant select, insert on public.audit_log to authenticated;
+grant usage, select on sequence public.audit_log_id_seq to authenticated;
+
 -- Row Level Security: the anon key is public, so RLS is the only protection.
 alter table public.datasets enable row level security;
 alter table public.columns enable row level security;
