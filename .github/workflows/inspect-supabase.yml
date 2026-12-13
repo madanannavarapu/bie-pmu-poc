@@ -36,7 +36,7 @@ jobs:
               keys = get("/v1/projects/" + ref + "/api-keys")
               for k in keys:
                   name = str(k.get("name") or k.get("type") or "")
-                  if "service" in name.lower():
+                  if "service" in name.lower() or "secret" in name.lower():
                       print("KEY", name, "[hidden]")
                   else:
                       print("KEY", name, k.get("key") or k.get("value") or k.get("api_key"))

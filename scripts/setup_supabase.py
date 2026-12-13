@@ -9,8 +9,8 @@ import urllib.request
 
 import psycopg2
 
-PROJECT = "dsptwrvjxskkniidrdtw"
-PUBLISHABLE_KEY = "sb_publishable_9ePJk970LgsMMTadDQstrQ_jvxYipUV"
+PROJECT = "phmempuguttuwrjobmbo"
+PUBLISHABLE_KEY = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
 DB_HOST = f"db.{PROJECT}.supabase.co"
 
 password = os.environ.get("SUPABASE_DB_PASSWORD")
