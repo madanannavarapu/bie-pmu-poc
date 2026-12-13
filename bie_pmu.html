@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BIE PMU — Phase 3 POC</title>
+<title>BIE PMU — Phase 3 POC (with device inventory)</title>
 <style>
   body{font-family:"Segoe UI",system-ui,sans-serif;margin:0;background:#f5f8fb;color:#16232f}
   header{background:#0b2e4f;color:#fff;padding:14px 26px;display:flex;justify-content:space-between;align-items:center}
@@ -34,7 +34,7 @@
 </head>
 <body>
 <header>
-  <h1>BIE PMU — Phase 3 POC</h1>
+  <h1>BIE PMU — 29 services (device inventory added)</h1>
   <div><span id="who" class="muted"></span> <button class="ghost" id="signout">Sign out</button></div>
 </header>
 
@@ -48,21 +48,21 @@
 
   <div class="card" id="app" hidden>
     <h2>Upload a BIE report</h2>
-    <p class="muted">Detected by column headers: affiliation · fee · result · exam · admission · attendance · teacher · certificate · welfare · infrastructure · grievance · SMS</p>
+    <p class="muted">Detected families: device inventory (DISTRICT / COLLEGE / IFP) · affiliation · fee · result · exam · admission · attendance · teacher · certificate · welfare · infrastructure · grievance · SMS</p>
     <input id="file" type="file" accept=".csv,.xlsx,.xls">
     <div><button id="upload">Upload &amp; process</button><button class="ghost" id="refresh">Refresh services</button></div>
     <div id="log"></div><div id="errors"></div>
   </div>
 
   <div class="card">
-    <h2>26 PMU services <span id="version_label" class="muted"></span></h2>
+    <h2>29 PMU services <span id="version_label" class="muted"></span></h2>
     <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
     <div class="grid" id="services"></div>
   </div>
 
   <div class="card" id="data_card" hidden>
     <h2>Uploaded datasets &amp; retention</h2>
-    <p class="muted">Delete marks the dataset, removes the original from Storage, deletes its rows and columns, then records the outcome in the audit log.</p>
+    <p class="muted">Download rows exports the original columns. Delete removes the original from Storage, rows and columns, and logs the outcome.</p>
     <button class="ghost" id="refresh_data">Refresh datasets</button>
     <table id="datasets"></table>
     <div id="delete_out"></div>
@@ -78,7 +78,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-/* ---------- config (CDN versions pinned: supabase-js 2.120.0, xlsx 0.18.5) ---------- */
+/* ---------- config (pinned CDN versions: supabase-js 2.120.0, xlsx 0.18.5) ---------- */
 const SUPABASE_URL = 'https://phmempuguttuwrjobmbo.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -87,8 +87,9 @@ let currentUser = null;
 let serviceCache = {};
 let datasetCache = [];
 
-/* ---------- report families ---------- */
+/* ---------- report families (order matters: DEVICE first) ---------- */
 const REPORT_TYPES = [
+  { type:'DEVICE', kw:['serial no. of ifp','ifp model','ifp','device name'], required:['district','college'] },
   { type:'AFFILIATION', kw:['affiliation','deficien','inspection','noc','show cause'], required:['college','district','status'] },
   { type:'FEE', kw:['exam fee','fee collection','fee confirmation','challan','recognition fee','excess fee','fee amount'], required:[] },
   { type:'RESULT', kw:['result','marks','passed percentage','failed list','supply'], required:[] },
@@ -103,7 +104,7 @@ const REPORT_TYPES = [
   { type:'SMS', kw:['sms','mobile'], required:[] },
 ];
 
-/* ---------- 26 services, one reusable engine ---------- */
+/* ---------- 29 services on one engine ---------- */
 const SERVICES = [
   {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status'},
   {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'status'},
@@ -115,6 +116,9 @@ const SERVICES = [
   {id:13,name:'NEP implementation advisory',inputs:[],field:null,mock:true},
   {id:14,name:'MIS & predictive analytics',inputs:[],field:null,mock:true},
   {id:15,name:'Result compilation tracking',inputs:['RESULT'],field:'status'},
+  {id:20,name:'Panel & device health (inventory)',inputs:['DEVICE'],field:'district'},
+  {id:21,name:'Content monitoring (panel watch)',inputs:[],field:null,pendingNote:'Needs power state, content title and watch-duration columns'},
+  {id:42,name:'Device distribution by college',inputs:['DEVICE'],field:'college'},
   {id:23,name:'Data privacy / IT Act compliance',inputs:['AUDIT'],field:null,audit:true},
   {id:25,name:'District coordination review',inputs:['AFFILIATION','RESULT'],field:'district'},
   {id:26,name:'Board meeting support',inputs:['AFFILIATION','RESULT','FEE'],field:'status'},
@@ -133,7 +137,7 @@ const SERVICES = [
   {id:41,name:'Fee & payment status',inputs:['FEE'],field:'status'},
 ];
 
-/* ---------- pure processing functions ---------- */
+/* ---------- pure functions ---------- */
 function log(msg){ el('log').textContent += msg + '\n'; }
 function showError(msg){ el('errors').textContent = msg + '\n'; }
 function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]); }
@@ -144,13 +148,14 @@ function classify(headers){
 }
 function tag(h){
   const s=String(h).toLowerCase();
-  if(/mobile|phone|contact/.test(s)) return 'mobile';
+  if(/mobile|phone|contact|phno/.test(s)) return 'mobile';
   if(/roll/.test(s)) return 'roll';
   if(/uid|aadhaar|child.?id/.test(s)) return 'uid';
   if(/name/.test(s)) return 'name';
   if(/date/.test(s)) return 'date';
   if(/amount|fee|rs\.?/.test(s)) return 'amount';
   if(/count|students|total/.test(s)) return 'count';
+  if(/serial|device|ifp/.test(s)) return 'text';
   return 'text';
 }
 function parseBuffer(ab){
@@ -239,7 +244,7 @@ async function handleUpload(file){
 async function loadStore(types){
   const store={};
   for(const type of types){
-    if(type==='AUDIT') continue;
+    if(type==='AUDIT'||type==='DEVICE_STATUS') continue;
     const {data:d,error}=await sb.from('datasets')
       .select('id,version,file_name,report_type,created_at')
       .eq('report_type',type).eq('status','SERVICES_UPDATED')
@@ -268,7 +273,8 @@ function groupRows(sets,field){
   return {groups:groups,total:total};
 }
 async function compute(svc,store){
-  if(svc.mock) return {status:'MOCK',groups:{},note:'Public data not loaded in Phase 3',sets:[]};
+  if(svc.mock) return {status:'MOCK',groups:{},note:'Public data not loaded',sets:[]};
+  if(svc.pendingNote) return {status:'CONDITIONAL',groups:{},note:svc.pendingNote,sets:[]};
   if(svc.audit){
     const {count,error}=await sb.from('audit_log').select('*',{count:'exact',head:true});
     if(error) throw error;
@@ -341,10 +347,25 @@ async function renderDatasets(){
   let html='<tr><th>Report</th><th>Type</th><th>Ver</th><th>Rows</th><th>Status</th><th></th></tr>';
   datasetCache.forEach((ds,i)=>{
     html+='<tr><td>'+esc(ds.file_name)+'</td><td>'+esc(ds.report_type)+'</td><td>'+ds.version+'</td><td>'+ds.row_count+'</td><td>'+esc(ds.status)+'</td>'+
-      '<td><button class="danger" onclick="deleteDataset('+i+')">Delete</button></td></tr>';
+      '<td><button onclick="downloadRows('+i+')">Rows CSV</button> <button class="danger" onclick="deleteDataset('+i+')">Delete</button></td></tr>';
   });
   if(!datasetCache.length) html+='<tr><td colspan="6">No uploads yet</td></tr>';
   el('datasets').innerHTML=html;
+}
+async function downloadRows(i){
+  const ds=datasetCache[i]; if(!ds) return;
+  const {data:r}=await sb.from('rows').select('data').eq('dataset_id',ds.id);
+  const rows=(r||[]).map(x=>x.data);
+  const headers=rows.length?Object.keys(rows[0]):[];
+  const lines=[];
+  lines.push(['# BIE PMU raw rows — '+ds.report_type+' v'+ds.version].map(csvCell).join(','));
+  lines.push(['# Exported by',currentUser.email,'|',new Date().toISOString()].map(csvCell).join(','));
+  lines.push(headers.map(csvCell).join(','));
+  rows.forEach(row=>lines.push(headers.map(h=>csvCell(row[h])).join(',')));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=ds.report_type.toLowerCase()+'_v'+ds.version+'_rows.csv'; a.click(); URL.revokeObjectURL(a.href);
+  await audit('EXPORT',ds.id,'raw rows');
 }
 async function deleteDataset(i){
   const ds=datasetCache[i]; if(!ds) return;
@@ -385,13 +406,14 @@ function showLogin(){
 }
 function selfTest(){
   const out=[]; const ok=(c,m)=>out.push((c?'PASS':'FAIL')+' — '+m);
+  ok(classify(['District','College Code','Serial No. of IFP','IFP Model'])==='DEVICE','classify device inventory');
   ok(classify(['College','District','Affiliation Status'])==='AFFILIATION','classify affiliation');
   ok(classify(['Exam Fee Amount','Challan No'])==='FEE','classify fee');
   ok(classify(['Result Data Dump','Marks'])==='RESULT','classify result');
   ok(tag('Student Mobile Number')==='mobile','tag mobile');
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
-  ok(SERVICES.length===26,'26 services registered');
+  ok(SERVICES.length===29,'29 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;

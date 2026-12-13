@@ -1,10 +1,14 @@
 # BIE PMU — Phase 3 POC
 
-One HTML file. Supabase free tier. One tester. 26 services.
+One HTML file. Supabase free tier. One tester. 29 services.
+
+## Device inventory (added)
+
+Upload the file with columns `DISTRICT`, `MANDAL`, `COLLEGE CODE`, `UDISE CODE`, `COLLEGE NAME`, `PRINCIPAL NAME`, `PHNO`, `SERIAL NO. OF IFP`, `DEVICE NAME`, `IFP MODEL`. It is detected as `DEVICE` and powers service 20 (panels by district), service 42 (devices per college) and raw-row CSV export. Service 21 (content monitoring) stays CONDITIONAL because power state, content title and watch-duration columns are not in this file yet.
 
 ## Phase 3 additions
 
-- **26 services** (20 original + 6 added: 36 data quality, 37 staffing gaps, 38 certificate backlog, 39 welfare coverage, 40 exam logistics, 41 fee status).
+- **29 services** (26 original scope + device inventory 20/42, with content monitoring 21 registered as CONDITIONAL).
 - **Dataset retention**: each upload is listed with type, version, row count and status. **Delete** marks the dataset, removes the original from Storage, deletes its rows and columns, and records the outcome in the audit log.
 - **Parser versions pinned**: `supabase-js@2.120.0`, `xlsx@0.18.5`.
 - **RLS check** in the inspection workflow confirms anonymous clients cannot read uploaded rows.
@@ -15,7 +19,7 @@ https://madanannavarapu.github.io/bie-pmu-poc/bie_pmu.html — sign in with the 
 
 ## Supabase
 
-Schema: `supabase/schema.sql` (5 tables + grants + RLS + private `uploads` bucket + 26 service definitions). Safe to re-run.
+Schema: `supabase/schema.sql` (5 tables + grants + RLS + private `uploads` bucket + 29 service definitions). Safe to re-run.
 
 GitHub Actions (manual):
 - **Setup Supabase** — apply schema, ensure tester exists
@@ -25,7 +29,7 @@ Secrets: `SUPABASE_DB_PASSWORD`, `TESTER_EMAIL`, `TESTER_PASSWORD`, `SUPABASE_AC
 
 ## Scope
 
-In: 26 services, 12 report families, version comparison, per-service CSV download, dataset delete/retention, audit trail.
+In: 29 services, 13 report families, version comparison, per-service CSV download, dataset delete/retention, audit trail.
 Out: production hardening, real BIE data, public views, other report families beyond the 12.
 
 No real data or secret keys in this repository.

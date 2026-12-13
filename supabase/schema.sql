@@ -53,6 +53,9 @@ create table if not exists public.audit_log (
 
 insert into public.service_registry (service_id, name, status, report_types) values
 (2,'Deadline compliance monitoring','CONDITIONAL',array['AFFILIATION']),
+(20,'Panel & device health (inventory)','CONDITIONAL',array['DEVICE']),
+(21,'Content monitoring (panel watch)','CONDITIONAL',array[]::text[]),
+(42,'Device distribution by college','CONDITIONAL',array['DEVICE']),
 (4,'College performance reporting','CONDITIONAL',array['RESULT','AFFILIATION']),
 (5,'Pending items & renewals','CONDITIONAL',array['AFFILIATION']),
 (6,'Fee reconciliation','CONDITIONAL',array['FEE']),
