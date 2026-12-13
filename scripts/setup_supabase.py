@@ -11,7 +11,9 @@ import psycopg2
 
 PROJECT = "phmempuguttuwrjobmbo"
 PUBLISHABLE_KEY = "sb_publishable_YHfWVq1VSldK2UkHWX38qw_L8DlM6dR"
-DB_HOST = f"db.{PROJECT}.supabase.co"
+DB_HOST = "aws-0-ap-south-1.pooler.supabase.com"
+DB_PORT = 6543
+DB_USER = f"postgres.{PROJECT}"
 
 password = os.environ.get("SUPABASE_DB_PASSWORD")
 email = os.environ.get("TESTER_EMAIL")
@@ -24,9 +26,9 @@ schema = open(schema_path, encoding="utf-8").read()
 
 conn = psycopg2.connect(
     host=DB_HOST,
-    port=5432,
+    port=DB_PORT,
     dbname="postgres",
-    user="postgres",
+    user=DB_USER,
     password=password,
     sslmode="require",
     connect_timeout=30,
@@ -71,9 +73,9 @@ except urllib.error.HTTPError as exc:
 # Confirm email so password sign-in works without an email round trip.
 conn = psycopg2.connect(
     host=DB_HOST,
-    port=5432,
+    port=DB_PORT,
     dbname="postgres",
-    user="postgres",
+    user=DB_USER,
     password=password,
     sslmode="require",
     connect_timeout=30,
