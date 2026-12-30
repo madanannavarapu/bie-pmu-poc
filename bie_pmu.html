@@ -44,6 +44,8 @@
     <label>Email</label><input id="email" type="email" autocomplete="username">
     <label>Password</label><input id="password" type="password" autocomplete="current-password">
     <div><button id="signin">Sign in</button></div>
+    <div id="conn_status" class="muted" style="margin-top:8px">Checking connection to Supabase...</div>
+    <div id="login_error" style="color:#b45309;white-space:pre-wrap;font:12px/1.5 Consolas,monospace"></div>
   </div>
 
   <div class="card" id="app" hidden>
@@ -151,7 +153,10 @@ const SERVICES = [
 
 /* ---------- pure functions ---------- */
 function log(msg){ el('log').textContent += msg + '\n'; }
-function showError(msg){ el('errors').textContent = msg + '\n'; }
+function showError(msg){
+  el('errors').textContent = msg + '\n';
+  if(!currentUser) el('login_error').textContent = msg + '\n';
+}
 function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]); }
 function classify(headers){
   const h=headers.join(' ').toLowerCase();
@@ -403,8 +408,26 @@ async function refreshAll(){ await renderServices(); await renderDatasets(); }
 
 /* ---------- auth / UI ---------- */
 async function signIn(){
-  const {error}=await sb.auth.signInWithPassword({email:el('email').value,password:el('password').value});
-  if(error) showError(error.message);
+  el('login_error').textContent='';
+  el('conn_status').textContent='Connecting...';
+  try{
+    const {error}=await sb.auth.signInWithPassword({email:el('email').value,password:el('password').value});
+    if(error) showError(error.message);
+    else el('conn_status').textContent='Connected';
+  }catch(e){
+    showError('Cannot reach Supabase from this browser/network: '+(e&&e.message?e.message:String(e)));
+  }
+}
+async function checkConnection(){
+  try{
+    const ctrl=new AbortController();
+    const t=setTimeout(()=>ctrl.abort(),8000);
+    const r=await fetch(SUPABASE_URL+'/rest/v1/',{headers:{apikey:SUPABASE_ANON_KEY},signal:ctrl.signal});
+    clearTimeout(t);
+    el('conn_status').textContent='Supabase reachable (HTTP '+r.status+')';
+  }catch(e){
+    el('conn_status').textContent='Supabase NOT reachable from this browser/network — sign-in will fail until access is allowed';
+  }
 }
 async function signOut(){ await sb.auth.signOut(); }
 function showApp(user){
@@ -436,6 +459,7 @@ el('upload').onclick=()=>{const f=el('file').files[0];if(f)handleUpload(f);};
 el('refresh').onclick=refreshAll; el('refresh_data').onclick=renderDatasets; el('selftest').onclick=selfTest;
 sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin();});
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
+checkConnection();
 </script>
 </body>
 </html>
