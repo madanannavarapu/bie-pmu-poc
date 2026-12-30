@@ -70,7 +70,10 @@
 
   <div class="card" id="report_card" hidden>
     <h2>Ask for a report from the uploaded file</h2>
-    <label>Choose what you need</label>
+    <label>Type what you need (in your own words)</label>
+    <div><input id="report_request" style="padding:8px;width:520px;max-width:100%" placeholder="e.g. district wise colleges who did not pay affiliation fee"> <button id="match_request">Find report</button></div>
+    <div id="request_status" class="muted" style="margin:6px 0"></div>
+    <label>Or choose a report</label>
     <select id="report_type" style="padding:8px;border:1px solid #c7d2de;border-radius:5px;width:420px;max-width:100%">
       <option value="defaulters">District-wise colleges who did not pay affiliation fee</option>
       <option value="sections">Original sections only vs original + additional sections</option>
@@ -434,6 +437,13 @@ function compare(svc,store){
   return {current:groupRows([versions[0]],svc.field,opts).groups,previous:groupRows([versions[1]],svc.field,opts).groups,
           curV:versions[0].dataset.version,prevV:versions[1].dataset.version};
 }
+function svcLabels(svc){
+  const f=svc.field||'Group';
+  const groupLabel=f==='status'?'Status':f==='district'?'District':f==='college'?'College':f==='centre'?'Centre':
+    f.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+  const countLabel=svc.distinct?('Distinct '+String(svc.distinct).replace(/_/g,' ')):'Records';
+  return {groupLabel:groupLabel,countLabel:countLabel};
+}
 async function renderServices(){
   const types=[...new Set(SERVICES.flatMap(s=>s.inputs))];
   const store=await loadStore(types);
@@ -452,7 +462,8 @@ async function renderServices(){
     let html='<h3>'+svc.id+' · '+esc(svc.name)+'<span class="badge '+badge+'">'+res.status+'</span></h3>';
     html+='<div class="muted">'+esc(res.note)+'</div>';
     const cmp=serviceCache[svc.id].cmp;
-    html+='<table><tr><th>Group</th><th>'+(cmp?'v'+cmp.curV:'Count')+'</th>'+(cmp?'<th>v'+cmp.prevV+'</th><th>Δ</th>':'')+'</tr>';
+    const labs=svcLabels(svc);
+    html+='<table><tr><th>'+esc(labs.groupLabel)+'</th><th>'+esc(labs.countLabel)+(cmp?' (v'+cmp.curV+')':'')+'</th>'+(cmp?'<th>'+esc(labs.countLabel)+' (v'+cmp.prevV+')</th><th>Δ</th>':'')+'</tr>';
     Object.keys(res.groups).sort().forEach(k=>{
       const cur=res.groups[k]; const prev=cmp?(cmp.previous[k]||0):null;
       html+='<tr><td>'+esc(k)+'</td><td>'+cur+'</td>'+(cmp?'<td>'+prev+'</td><td>'+(cur-prev>0?'+':'')+(cur-prev)+'</td>':'')+'</tr>';
@@ -470,7 +481,8 @@ async function downloadService(id){
   const {svc,res,cmp}=item; const lines=[];
   lines.push(['# BIE PMU export — Service '+svc.id+' '+svc.name].map(csvCell).join(','));
   lines.push(['# Exported by',currentUser.email,'|',new Date().toISOString(),'| status',res.status].map(csvCell).join(','));
-  lines.push(['Group',cmp?'v'+cmp.curV:'Count',cmp?'v'+cmp.prevV:'',cmp?'Delta':''].map(csvCell).join(','));
+  const labs=svcLabels(svc);
+  lines.push([labs.groupLabel, labs.countLabel+(cmp?' (v'+cmp.curV+')':''), cmp?labs.countLabel+' (v'+cmp.prevV+')':'', cmp?'Delta':''].map(csvCell).join(','));
   Object.keys(res.groups).sort().forEach(k=>{
     const cur=res.groups[k]; const prev=cmp?(cmp.previous[k]||0):null;
     lines.push([k,cur,prev===null?'':prev,prev===null?'':(cur-prev)].map(csvCell).join(','));
@@ -593,6 +605,27 @@ function renderReportOptions(){
       '<label>Filter value contains</label><input id="custom_filter_val" style="padding:6px" placeholder="e.g. fee_not_paid">';
   }
   el('report_options').innerHTML=html;
+}
+async function matchRequest(){
+  const q=(el('report_request').value||'').toLowerCase().trim();
+  if(!q){ el('request_status').textContent='Type a request first.'; return; }
+  await audit('REPORT_REQUEST',null,q);
+  const s=latestSet(reportStore);
+  if(!s){ el('request_status').textContent='Upload a report first.'; return; }
+  if(/not.?pay|defaulter|fee.?not|pending|due/.test(q) && /district|college|list/.test(q)){
+    el('report_type').value='defaulters'; renderReportOptions(); runReport();
+    el('request_status').textContent='Matched: District-wise colleges who did not pay affiliation fee.';
+  }else if(/original|additional|section/.test(q)){
+    el('report_type').value='sections'; renderReportOptions();
+    el('request_status').textContent='Matched: Original vs additional sections. Choose the "no additional sections" rule, then Generate report.';
+  }else{
+    el('report_type').value='custom'; renderReportOptions();
+    const words=q.split(/\s+/);
+    const h=s.headers;
+    const gc=h.find(x=>words.some(w=>w.length>3&&x.toLowerCase().includes(w)))||h[0];
+    if(gc) el('custom_group').value=gc;
+    el('request_status').textContent='No exact template — set Group by ('+gc+') and an optional filter, then Generate report. If you need something else, send us your column names.';
+  }
 }
 function runReport(){
   const s=latestSet(reportStore);
@@ -728,6 +761,7 @@ el('download_summary').onclick=downloadSummary;
 el('report_type').onchange=renderReportOptions;
 el('run_report').onclick=runReport;
 el('download_report').onclick=downloadReport;
+el('match_request').onclick=matchRequest;
 sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin();});
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
 checkConnection();
