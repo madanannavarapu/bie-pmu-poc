@@ -47,7 +47,7 @@
 <body>
 <header>
   <h1>BIEAP Virtual Assistant — Local Demo</h1>
-  <div><button class="ghost" id="reset">Reset local demo</button></div>
+  <div><button class="ghost" id="lang">తెలుగు</button> <button class="ghost" id="reset">Reset local demo</button></div>
 </header>
 <div class="warn">LOCAL DEMO ONLY — All knowledge-base answers are UNVERIFIED SAMPLE content. Replace with BIE officer-approved circulars before any real use. No student personal data is stored.</div>
 
@@ -59,6 +59,7 @@
       <div class="muted">How can I help you today? Choose a category or type a question.</div>
       <div class="muted" style="font-weight:600;margin-top:8px">Choose a category:</div>
       <div class="chips" id="chips"></div>
+      <div id="deadline_banner" style="margin-top:10px"></div>
       <div id="chat"></div>
       <div class="row">
         <input id="q" placeholder="Type your question, e.g. What is the admission procedure?">
@@ -113,6 +114,15 @@ const CATEGORIES = [
   'Student Services','Examination & Results','Admissions','College Services',
   'Certificates & DigiLocker','General BIEAP Information'
 ];
+const CATS_TE = [
+  'విద్యార్థి సేవలు','పరీక్షలు & ఫలితాలు','ప్రవేశాలు','కళాశాల సేవలు',
+  'సర్టిఫికెట్లు & డిజిలాకర్','సాధారణ బీఐఈఏపీ సమాచారం'
+];
+const DEADLINES = [
+  {event:'Intermediate admission last date (SAMPLE/UNVERIFIED)',date:'2027-01-15'},
+  {event:'Exam fee window last date (SAMPLE/UNVERIFIED)',date:'2027-02-05'},
+  {event:'Recounting application window (SAMPLE/UNVERIFIED)',date:'2027-03-01'}
+];
 const KB = [
   {cat:'Student Services', v:['exam timetable','timetable','exam schedule','date sheet'],
    a:'SAMPLE / UNVERIFIED — Exam timetable is published in the official BIE examination notification for the current session. Check the notified dates and practical schedule.', src:'BIE Exam Notification [SAMPLE] · § — · Date — · Expiry —'},
@@ -137,7 +147,9 @@ const KB = [
   {cat:'Examination & Results', v:['result processing','when will results','result date'],
    a:'SAMPLE / UNVERIFIED — Result publication dates are announced by BIE in the official notification; status is available only after publication.', src:'BIE Result Notice [SAMPLE] · § — · Date —'},
   {cat:'Admissions', v:['admission procedure','how to apply for admission','intermediate admission'],
-   a:'SAMPLE / UNVERIFIED — Intermediate admission follows the procedure and timelines notified by BIE for the academic year, including registration, choice of group and college confirmation.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+   a:'SAMPLE / UNVERIFIED — Intermediate admission follows the procedure and timelines notified by BIE for the academic year, including registration, choice of group and college confirmation.',
+   a_te:'నమూనా (ధృవీకరించబడలేదు) — ఇంటర్మీడియట్ ప్రవేశం విద్యా సంవత్సరానికి BIE ప్రకటించిన విధానం, నమోదు, గ్రూప్ ఎంపిక మరియు కళాశాల నిర్ధారణ ప్రకారం జరుగుతుంది.',
+   src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
   {cat:'Admissions', v:['college information','list of colleges','college code'],
    a:'SAMPLE / UNVERIFIED — Affiliated college information is available in BIE official college lists and affiliation reports.', src:'BIE College List [SAMPLE] · § — · Date —'},
   {cat:'Admissions', v:['mpc','bipc','cec','hec','groups','subject groups'],
@@ -167,7 +179,9 @@ const KB = [
   {cat:'General BIEAP Information', v:['working hours','office hours','helpdesk','contact','contact us','phone','address','office'],
    a:'SAMPLE / UNVERIFIED — Office working hours and helpdesk contacts are published on the official BIEAP website; replace this sample with the approved current details.', src:'BIE Contact Directory [SAMPLE] · § — · Date —'},
   {cat:'General BIEAP Information', v:['fee','fees','fee payment','exam fee','affiliation fee','fee structure','payment'],
-   a:'SAMPLE / UNVERIFIED — Fee heads, amounts and due dates are notified by BIE in the current fee circular for the academic year. Individual fee status requires validation.', src:'BIE Fee Circular [SAMPLE] · § — · Date —'},
+   a:'SAMPLE / UNVERIFIED — Fee heads, amounts and due dates are notified by BIE in the current fee circular for the academic year. Individual fee status requires validation.',
+   a_te:'నమూనా (ధృవీకరించబడలేదు) — ఫీజు వివరాలు, మొత్తాలు మరియు చివరి తేదీలు విద్యా సంవత్సరానికి BIE ప్రస్తుత ఫీజు సర్క్యులర్‌లో ప్రకటించబడతాయి.',
+   src:'BIE Fee Circular [SAMPLE] · § — · Date —'},
   {cat:'Examination & Results', v:['exam','exams','examination','intermediate exams','ipe'],
    a:'SAMPLE / UNVERIFIED — Intermediate examination notifications, timetables and instructions are published by BIE for each session.', src:'BIE Examination Notification [SAMPLE] · § — · Date —'},
   {cat:'Certificates & DigiLocker', v:['certificate','certificates','certificate procedure','eligibility certificate','equivalency certificate'],
@@ -218,7 +232,7 @@ let mem={};
 function lsGet(k){try{return localStorage.getItem(k);}catch(e){return mem[k]||null;}}
 function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){mem[k]=v;}}
 function lsDel(k){try{localStorage.removeItem(k);}catch(e){delete mem[k];}}
-let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0,lastTopic:'',feedback:{}};
+let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0,lastTopic:'',feedback:{},lang:'EN',customKB:[]};
 function save(){lsSet(KEY,JSON.stringify(state));}
 function ctxAugment(q){
   const s=q.toLowerCase();
@@ -314,7 +328,10 @@ function respond(q,dry){
   }else{
     const m=matchKB(ctxAugment(q));
     if(m){
-      status='ANSWERED';text=m.item.a;cite='Source: '+m.item.src+' · Category: '+m.item.cat;
+      status='ANSWERED';
+      if((state.lang==='TE')&&m.item.a_te){text=m.item.a_te;}
+      else{text=m.item.a; if(state.lang==='TE')text+=' (Telugu not approved yet)';}
+      cite='Source: '+m.item.src+' · Category: '+m.item.cat;
       state.lastTopic=m.item.cat+' '+m.item.v.join(' ');
     }else{status='NOT_KNOWN';text='Not found in supplied BIE documents. Please contact BIE or raise a ticket.';}
   }
@@ -368,6 +385,15 @@ function clearCustom(){
   el('ing_out').textContent='Custom KB cleared. Base entries: '+ACTIVE.length; render();
 }
 function render(){
+  el('chips').innerHTML=CATEGORIES.map((c,i)=>'<button class="chip" data-c="'+esc(c)+'">'+esc(state.lang==='TE'?CATS_TE[i]:c)+'</button>').join('');
+  el('lang').textContent=state.lang==='TE'?'English':'తెలుగు';
+  const today=new Date();
+  el('deadline_banner').innerHTML=DEADLINES.map(d=>{
+    const days=Math.ceil((new Date(d.date)-today)/86400000);
+    if(days<0)return '';
+    const n=days===0?'today':(days+' day'+(days===1?'':'s'));
+    return '<div class="tile" style="margin-bottom:6px;border-color:#f3d5a5;background:#fdf8ef"><div class="v" style="font-size:14px">'+esc(d.event)+'</div><div class="l">Due in '+n+' · '+esc(d.date)+'</div></div>';
+  }).join('')||'<div class="muted">No upcoming deadlines entered.</div>';
   const total=state.log.length, ans=state.log.filter(x=>x.status==='ANSWERED').length,
         unk=state.log.filter(x=>x.status==='NOT_KNOWN').length,
         tkt=state.log.filter(x=>x.status==='TICKET').length;
@@ -398,7 +424,6 @@ function render(){
       '</td><td>'+esc(t.level)+'</td></tr>').join('')+'</table>':'<div class="muted">No tickets yet</div>';
 }
 function el(id){return document.getElementById(id);}
-el('chips').innerHTML=CATEGORIES.map(c=>'<button class="chip" data-c="'+esc(c)+'">'+esc(c)+'</button>').join('');
 el('chips').onclick=e=>{if(e.target.dataset.c)ask('Tell me about '+e.target.dataset.c);};
 el('send').onclick=()=>{ask(el('q').value);el('q').value='';};
 el('q').onkeydown=e=>{if(e.key==='Enter'){ask(el('q').value);el('q').value='';}};
@@ -413,6 +438,7 @@ el('check_ticket').onclick=()=>{
 el('reset').onclick=()=>{lsDel(KEY);state={log:[],tickets:[],seq:0,lastTopic:'',feedback:{},customKB:[]};ACTIVE=KB.slice();buildVocab();buildDocs();el('chat').innerHTML='';render();};
 el('ing_add').onclick=ingest;
 el('ing_clear').onclick=clearCustom;
+el('lang').onclick=()=>{state.lang=state.lang==='TE'?'EN':'TE';save();render();};
 el('run_eval').onclick=()=>{
   let pass=0,lines=EVAL.map(([q,exp])=>{const got=respond(q,true).status;const ok=got===exp;if(ok)pass++;
     return (ok?'PASS':'FAIL')+' — '+q+' → '+got+' (expected '+exp+')';});
