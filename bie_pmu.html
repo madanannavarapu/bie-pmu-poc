@@ -75,8 +75,14 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="vendor/supabase.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script>
+if (typeof supabase === 'undefined' || typeof XLSX === 'undefined') {
+  document.body.insertAdjacentHTML('afterbegin',
+    '<div style="background:#b45309;color:#fff;padding:14px;font:14px sans-serif">PMU libraries did not load. Hard-refresh (Ctrl+F5) or tell the administrator.</div>');
+}
+</script>
 <script>
 /* ---------- config (pinned CDN versions: supabase-js 2.120.0, xlsx 0.18.5) ---------- */
 const SUPABASE_URL = 'https://phmempuguttuwrjobmbo.supabase.co';
