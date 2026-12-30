@@ -235,15 +235,20 @@ function matchKB(q){
 /* ---------- respond ---------- */
 function respond(q,dry){
   const cat=categoryOf(q), s=q.toLowerCase();
-  const personal=/\bmy\b|hall ticket|marks memo|my result|my marks|certificate status|fee status/.test(s) &&
-    /show|my|status|get|download|check/.test(s);
+  const personal=/\bmy\s+(hall ticket|result|marks|certificate|fee|status|admission|registration)\b|show my|download my|check my/.test(s)
+    || (/\broll\s*(no\.?|number)\b|\b\d{8,}\b/.test(s) && /marks|result|hall ticket|certificate|status/.test(s));
   const complaint=/complaint|register a|not working|stuck|raise ticket|ticket number|check complaint/.test(s);
-  const qp=/question paper/.test(s)&&!/instructions/.test(s);
+  const qp=/(question paper|answer key|solution key)/.test(s)&&!/instructions/.test(s);
+  const cred=/password|otp|login credentials/.test(s);
   const speculate=/will .*(reduced|increase|changed|declared|announced)|fee be reduced|will i pass|can i get admission/.test(s);
   let status,text,cite='',ref='';
   if(qp){
     status='NOT_KNOWN';
-    text='Question-paper content is never provided in chat. General instructions from official circulars are available.';
+    text='Question-paper and answer-key content is never provided in chat. General instructions from official circulars are available.';
+  }else if(cred){
+    status='ANSWERED';
+    text='Never share your password, OTP or login credentials with anyone, including this assistant. For college login problems, follow the official BIE technical guidance.';
+    cite='Source: BIE College Manual [SAMPLE] · security rule';
   }else if(speculate){
     status='NOT_KNOWN';
     text='Not found in supplied BIE documents. Decisions, fee changes and dates must come from an official BIE announcement.';
