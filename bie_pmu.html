@@ -190,14 +190,19 @@ function validate(headers,rows,type){
   if(type==='UNKNOWN'){ errors.push('Report type not recognised from column headers'); return errors; }
   const def=REPORT_TYPES.find(r=>r.type===type);
   const missing=def.required.filter(n=>!findHeader(headers,[n]));
-  if(missing.length){ errors.push('Missing required column(s): '+missing.join(', ')); return errors; }
-  const keyCols=def.required.length?def.required:headers.slice(0,3);
-  const empty=rows.filter(r=>keyCols.some(c=>{const h=findHeader(headers,[c]);return h&&!String(r[h]||'').trim();})).length;
-  if(empty) errors.push(empty+' row(s) have empty key fields');
-  const seen=new Set(); let dup=0;
-  rows.forEach(r=>{const k=JSON.stringify(r);if(seen.has(k))dup++;else seen.add(k);});
-  if(dup) errors.push(dup+' duplicate row(s)');
+  if(missing.length) errors.push('Missing required column(s): '+missing.join(', '));
   return errors;
+}
+function filterRows(headers,rows,type){
+  const def=REPORT_TYPES.find(r=>r.type===type);
+  const keyCols=def.required.length?def.required:headers.slice(0,3);
+  const keyHeaders=keyCols.map(c=>findHeader(headers,[c])).filter(Boolean);
+  const clean=[], rejected=[];
+  rows.forEach((r,i)=>{
+    const bad=keyHeaders.some(h=>!String(r[h]==null?'':r[h]).trim());
+    if(bad) rejected.push(i+2); else clean.push(r);
+  });
+  return {clean:clean,rejected:rejected};
 }
 async function sha256(ab){
   if(!crypto.subtle) throw new Error('Open over http://localhost or HTTPS — hashing needs a secure context');
@@ -222,6 +227,9 @@ async function handleUpload(file){
     if(type==='UNKNOWN'){ showError('Report type not recognised'); return; }
     const errors=validate(parsed.headers,parsed.rows,type);
     if(errors.length){ showError('Validation failed — nothing stored:\n- '+errors.join('\n- ')); return; }
+    const filtered=filterRows(parsed.headers,parsed.rows,type);
+    if(!filtered.clean.length){ showError('All rows have empty key fields — nothing stored.'); return; }
+    log('Accepted rows: '+filtered.clean.length+' | skipped (empty key fields): '+filtered.rejected.length);
     const hash=await sha256(ab);
     const {data:prev}=await sb.from('datasets').select('version').eq('report_type',type)
       .order('version',{ascending:false}).limit(1);
@@ -231,14 +239,15 @@ async function handleUpload(file){
     if(up.error) throw up.error;
     const dsIns=await sb.from('datasets').insert({
       uploader:currentUser.id,report_type:type,file_name:file.name,storage_path:path,
-      file_hash:hash,version:version,status:'PROCESSING',stage:'UPLOADED',row_count:parsed.rows.length
+      file_hash:hash,version:version,status:'PROCESSING',stage:'UPLOADED',row_count:filtered.clean.length,
+      validation:{rejected_rows:filtered.rejected.length,rejected_excel_rows:filtered.rejected.slice(0,20)}
     }).select().single();
     if(dsIns.error) throw dsIns.error;
     const ds=dsIns.data;
     await audit('UPLOADED',ds.id,type+' v'+version);
     await sb.from('columns').insert(parsed.headers.map((h,i)=>({dataset_id:ds.id,column_name:h,type_tag:tag(h),position:i})));
-    for(let i=0;i<parsed.rows.length;i+=300){
-      const r=await sb.from('rows').insert(parsed.rows.slice(i,i+300).map(r=>({dataset_id:ds.id,version:version,data:r})));
+    for(let i=0;i<filtered.clean.length;i+=300){
+      const r=await sb.from('rows').insert(filtered.clean.slice(i,i+300).map(r=>({dataset_id:ds.id,version:version,data:r})));
       if(r.error) throw r.error;
     }
     await sb.from('datasets').update({status:'VALIDATED',stage:'VALIDATING'}).eq('id',ds.id);
@@ -252,7 +261,8 @@ async function handleUpload(file){
         }
       }
     }
-    log('Stored as '+type+' v'+version+'. Original preserved.');
+    log('Stored as '+type+' v'+version+'. '+filtered.clean.length+' rows used'+
+        (filtered.rejected.length?', '+filtered.rejected.length+' skipped':'')+'. Original preserved.');
     await refreshAll();
   }catch(e){ showError('Error: '+(e&&e.message?e.message:String(e))); }
 }
@@ -451,6 +461,7 @@ function selfTest(){
   ok(tag('Student Mobile Number')==='mobile','tag mobile');
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
+  ok(filterRows(['College','District','Status'],[{College:'X',District:'D',Status:'Ok'},{College:'',District:'D',Status:''}],'AFFILIATION').rejected.length===1,'skip blank key row, keep valid rows');
   ok(SERVICES.length===32,'32 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
