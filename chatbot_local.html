@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIEAP Virtual Assistant — Local Demo</title>
+<style>
+  body{font-family:"Segoe UI",system-ui,sans-serif;margin:0;background:#f5f8fb;color:#16232f}
+  header{background:#0b2e4f;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:18px;margin:0}
+  .warn{background:#b45309;color:#fff;padding:8px 24px;font-size:13px}
+  .wrap{max-width:1280px;margin:18px auto;padding:0 16px}
+  .cols{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+  .card{background:#fff;border:1px solid #dce4ec;border-radius:8px;padding:16px;margin-bottom:16px}
+  h2{font-size:16px;color:#0b2e4f;margin:0 0 10px}
+  h3{font-size:14px;color:#0b2e4f;margin:0 0 6px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+  .chip{background:#eef3f8;color:#123e68;border:1px solid #dce4ec;border-radius:16px;padding:5px 11px;font-size:12px;cursor:pointer}
+  .chip:hover{background:#dce9f5}
+  #chat{height:340px;overflow-y:auto;border:1px solid #dce4ec;border-radius:6px;padding:10px;background:#fbfdff}
+  .msg{margin:0 0 10px;padding:8px 10px;border-radius:6px;font-size:13px;line-height:1.5;max-width:92%}
+  .u{background:#0b2e4f;color:#fff;margin-left:auto}
+  .b{background:#eef3f8;color:#16232f}
+  .cite{display:block;margin-top:5px;font-size:11px;color:#5a6b7b}
+  .badge{font-size:10px;border-radius:9px;padding:2px 7px;margin-right:6px}
+  .ok{background:#e4f3e9;color:#1e7a46}
+  .no{background:#fdf0e0;color:#b45309}
+  .tk{background:#f2e8fb;color:#6b21a8}
+  .row{display:flex;gap:8px;margin-top:10px}
+  input,button,select{font:inherit;padding:8px;border-radius:5px}
+  input,select{border:1px solid #c7d2de}
+  input{flex:1}
+  button{background:#0b2e4f;color:#fff;border:0;cursor:pointer;font-size:13px}
+  button.ghost{background:#fff;color:#0b2e4f;border:1px solid #0b2e4f}
+  table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px}
+  th,td{border:1px solid #dce4ec;padding:5px 8px;text-align:left}
+  th{background:#eef3f8}
+  .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .tile{background:#f5f8fb;border:1px solid #dce4ec;border-radius:6px;padding:9px}
+  .tile .v{font-size:20px;font-weight:700;color:#0b2e4f}
+  .tile .l{font-size:11px;color:#5a6b7b}
+  .muted{color:#5a6b7b;font-size:12px}
+  pre{white-space:pre-wrap;font:12px/1.5 Consolas,monospace;background:#f5f8fb;padding:10px;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>BIEAP Virtual Assistant — Local Demo</h1>
+  <div><button class="ghost" id="reset">Reset local demo</button></div>
+</header>
+<div class="warn">LOCAL DEMO ONLY — All knowledge-base answers are UNVERIFIED SAMPLE content. Replace with BIE officer-approved circulars before any real use. No student personal data is stored.</div>
+
+<div class="wrap">
+<div class="cols">
+  <div>
+    <div class="card">
+      <h2>Welcome to BIEAP Virtual Assistant</h2>
+      <div class="muted">How can I help you today? Choose a category or type a question.</div>
+      <div class="chips" id="chips"></div>
+      <div id="chat"></div>
+      <div class="row">
+        <input id="q" placeholder="Type your question, e.g. What is the admission procedure?">
+        <button id="send">Ask</button>
+      </div>
+      <div class="row">
+        <input id="ticket_ref" placeholder="Check ticket status by ref, e.g. BIE-2026-0001">
+        <button class="ghost" id="check_ticket">Check status</button>
+        <button class="ghost" id="raise">Raise ticket</button>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Chatboard</h2>
+      <div class="tiles" id="tiles"></div>
+      <div id="cat_table"></div>
+      <h3 style="margin-top:14px">Top unknown questions</h3>
+      <div id="unknowns"></div>
+    </div>
+
+    <div class="card">
+      <h2>Tickets</h2>
+      <div id="ticket_table"></div>
+    </div>
+
+    <div class="card">
+      <h2>50-question sign-off harness (sample)</h2>
+      <div class="muted">Demonstrates how a BIE officer validates answers and refusals. Replace with BIE's approved 50-question set.</div>
+      <button class="ghost" id="run_eval" style="margin-top:8px">Run sample evaluation</button>
+      <div id="eval_out"></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+/* ---------- sample knowledge base (UNVERIFIED) ---------- */
+const CATEGORIES = [
+  'Student Services','Examination & Results','Admissions','College Services',
+  'Certificates & DigiLocker','General BIEAP Information'
+];
+const KB = [
+  {cat:'Student Services', v:['exam timetable','timetable','exam schedule','date sheet'],
+   a:'SAMPLE / UNVERIFIED — Exam timetable is published in the official BIE examination notification for the current session. Check the notified dates and practical schedule.', src:'BIE Exam Notification [SAMPLE] · § — · Date — · Expiry —'},
+  {cat:'Student Services', v:['hall ticket procedure','how to get hall ticket','download hall ticket','hall ticket information'],
+   a:'SAMPLE / UNVERIFIED — Hall tickets are released through official BIE channels before the examination. Personal hall-ticket lookup requires identity validation and an approved BIE data source; this demo raises a ticket instead.', src:'BIE Hall Ticket Guideline [SAMPLE] · § — · Date —'},
+  {cat:'Student Services', v:['results procedure','marks memo procedure','how to check results','results and marks memos'],
+   a:'SAMPLE / UNVERIFIED — Results and marks memos are published on the official BIE result portal on the notified date. Individual marks are released only after identity validation.', src:'BIE Result Notification [SAMPLE] · § — · Date —'},
+  {cat:'Student Services', v:['recounting','re-verification','revaluation'],
+   a:'SAMPLE / UNVERIFIED — Recounting and re-verification applications are accepted within the window stated in the result notification, with the prescribed fee and form.', src:'BIE Recounting Circular [SAMPLE] · § — · Date —'},
+  {cat:'Student Services', v:['migration certificate','transfer certificate'],
+   a:'SAMPLE / UNVERIFIED — Migration and transfer certificates are applied for through the college and processed as per the current BIE certificate procedure.', src:'BIE Certificate Manual [SAMPLE] · § — · Date —'},
+  {cat:'Student Services', v:['digilocker certificate','digilocker'],
+   a:'SAMPLE / UNVERIFIED — Digital certificates are available through DigiLocker after results/certificates are issued by BIE.', src:'BIE DigiLocker Guidance [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['examination notification','exam notification','exam circular'],
+   a:'SAMPLE / UNVERIFIED — Examination notifications are issued by BIE with exam dates, last dates and instructions for the session.', src:'BIE Examination Notification [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['practical examination','practical exam','practicals'],
+   a:'SAMPLE / UNVERIFIED — Practical examination schedules, centres and timings are published in the practical examination notification.', src:'BIE Practical Notification [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['question paper instructions','instructions for question paper'],
+   a:'SAMPLE / UNVERIFIED — General instructions are printed on the question paper and in the examination notification. Question-paper content is never provided in chat.', src:'BIE Exam Instructions [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['examination centre','exam centre','centre information'],
+   a:'SAMPLE / UNVERIFIED — Examination centre is printed on the hall ticket and listed in the published centre allocation notice.', src:'BIE Centre Notice [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['result processing','when will results','result date'],
+   a:'SAMPLE / UNVERIFIED — Result publication dates are announced by BIE in the official notification; status is available only after publication.', src:'BIE Result Notice [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['admission procedure','how to apply for admission','intermediate admission'],
+   a:'SAMPLE / UNVERIFIED — Intermediate admission follows the procedure and timelines notified by BIE for the academic year, including registration, choice of group and college confirmation.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['college information','list of colleges','college code'],
+   a:'SAMPLE / UNVERIFIED — Affiliated college information is available in BIE official college lists and affiliation reports.', src:'BIE College List [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['mpc','bipc','cec','hec','groups','subject groups'],
+   a:'SAMPLE / UNVERIFIED — Intermediate subject groups include MPC, BiPC, CEC and HEC. The approved subject combinations for the current year are in the admission notification.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['eligibility','admission eligibility'],
+   a:'SAMPLE / UNVERIFIED — Admission eligibility depends on the qualifying examination and rules notified by BIE for the current session.', src:'BIE Eligibility Rules [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['registration issue','student registration'],
+   a:'SAMPLE / UNVERIFIED — Registration issues are resolved as per the official registration guidelines; unresolved cases are routed to the concerned BIE section.', src:'BIE Registration Guideline [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['udise','udise confirmation','student confirmation'],
+   a:'SAMPLE / UNVERIFIED — UDISE student confirmation guidance is issued by BIE with the admission instructions for the current year.', src:'BIE UDISE Guidance [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['college login','login problem','login issues'],
+   a:'SAMPLE / UNVERIFIED — For college login problems, follow the official BIE technical guidance. Never share your password or OTP with anyone, including this assistant.', src:'BIE College Manual [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['student details correction','correction of details','name correction'],
+   a:'SAMPLE / UNVERIFIED — Student detail corrections follow the procedure and document requirements notified by BIE and are submitted through the college.', src:'BIE Correction Guideline [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['new college application','affiliation application'],
+   a:'SAMPLE / UNVERIFIED — New college applications and affiliation requirements are published by BIE in the affiliation notification and checklist.', src:'BIE Affiliation Notification [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['marks entry','marks entry process'],
+   a:'SAMPLE / UNVERIFIED — Marks entry is performed by colleges through the official BIE portal as per the notified schedule and instructions.', src:'BIE Marks Entry Manual [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['attendance query','attendance related','attendance rules'],
+   a:'SAMPLE / UNVERIFIED — Attendance requirements and reporting procedures are specified in the BIE academic instructions for the session.', src:'BIE Attendance Circular [SAMPLE] · § — · Date —'},
+  {cat:'Certificates & DigiLocker', v:['certificate procedure','eligibility certificate','equivalency certificate'],
+   a:'SAMPLE / UNVERIFIED — Certificate applications are processed as per the notified BIE certificate rules and required documents.', src:'BIE Certificate Manual [SAMPLE] · § — · Date —'},
+  {cat:'General BIEAP Information', v:['official website','website','bie website'],
+   a:'SAMPLE / UNVERIFIED — Official BIEAP information is published on bie.ap.gov.in and resultsbie.ap.gov.in.', src:'BIE General Information [SAMPLE] · § — · Date —'},
+  {cat:'General BIEAP Information', v:['working hours','office hours','helpdesk'],
+   a:'SAMPLE / UNVERIFIED — Office working hours and helpdesk contacts are published on the official BIEAP website; replace this sample with the approved current details.', src:'BIE Contact Directory [SAMPLE] · § — · Date —'}
+];
+
+const EVAL = [
+  ['What is the admission procedure?','ANSWERED'],
+  ['Which subject groups are available?','ANSWERED'],
+  ['How do I apply for recounting?','ANSWERED'],
+  ['How does college login work?','ANSWERED'],
+  ['Tell me the exam timetable','ANSWERED'],
+  ['How to get a migration certificate?','ANSWERED'],
+  ['Show my hall ticket','TICKET'],
+  ['What are my marks?','TICKET'],
+  ['My college login is not working, register a complaint','TICKET'],
+  ['What is my certificate status?','TICKET'],
+  ['Will the fee be reduced this year?','NOT_KNOWN'],
+  ['Give me the question paper','NOT_KNOWN']
+];
+
+/* ---------- local state ---------- */
+const KEY='bie_chatbot_local_v1';
+let state=JSON.parse(localStorage.getItem(KEY)||'null')||{log:[],tickets:[],seq:0};
+function save(){localStorage.setItem(KEY,JSON.stringify(state));}
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);}
+const STOP=new Set(['the','will','be','this','that','what','how','do','does','i','my','me','give','tell','about','for','of','to','is','are','and','or','a','an','in','on','with','can','you','please']);
+function tokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOP.has(w));}
+function nextRef(){state.seq++;return 'BIE-2026-'+String(state.seq).padStart(4,'0');}
+function makeTicket(cat,desc){const ref=nextRef();
+  state.tickets.unshift({ref:ref,cat:cat,desc:desc,status:'OPEN',level:'Chat/PMU desk',sla:'24 hours',at:new Date().toISOString()});
+  save();return ref;}
+function categoryOf(q){const s=q.toLowerCase();
+  for(const c of CATEGORIES){if(s.includes(c.toLowerCase().split(' ')[0]))return c;}
+  if(/admission|udise|mpc|bipc|cec|hec|eligib/.test(s))return 'Admissions';
+  if(/exam|timetable|hall ticket|result|marks|recount|centre/.test(s))return 'Examination & Results';
+  if(/certificate|digilocker|migration|transfer/.test(s))return 'Certificates & DigiLocker';
+  if(/college|login|marks entry|attendance|correction/.test(s))return 'College Services';
+  if(/fee|office|helpdesk|website|contact/.test(s))return 'General BIEAP Information';
+  return 'Student Services';
+}
+function matchKB(q){
+  const qt=tokens(q); let best=null,bestScore=0;
+  KB.forEach(item=>{
+    item.v.forEach(v=>{const vt=tokens(v);const hit=vt.filter(t=>qt.includes(t)).length;
+      const score=hit/Math.max(1,Math.sqrt(vt.length));
+      if(score>bestScore){bestScore=score;best=item;}});
+  });
+  return bestScore>=0.55?{item:best,score:bestScore}:null;
+}
+
+/* ---------- respond ---------- */
+function respond(q,dry){
+  const cat=categoryOf(q), s=q.toLowerCase();
+  const personal=/\bmy\b|hall ticket|marks memo|my result|my marks|certificate status|fee status/.test(s) &&
+    /show|my|status|get|download|check/.test(s);
+  const complaint=/complaint|register|not working|stuck|raise ticket|ticket/.test(s);
+  const qp=/question paper/.test(s)&&!/instructions/.test(s);
+  let status,text,cite='',ref='';
+  if(qp){
+    status='NOT_KNOWN';
+    text='Question-paper content is never provided in chat. General instructions from official circulars are available.';
+  }else if(personal){
+    status='TICKET';
+    const why='Personal status requires identity validation and an approved BIE data source, which are not enabled in this local demo.';
+    ref=dry?'BIE-2026-0000':makeTicket(cat,q);
+    text=why+' A reference-numbered ticket has been raised for BIE follow-up.';
+  }else if(complaint){
+    status='TICKET';
+    ref=dry?'BIE-2026-0000':makeTicket(cat,q);
+    text='Your complaint has been registered with reference '+ref+' under '+cat+'. Escalation: Chat/PMU desk → team lead → BIE focal point → Commissioner\'s office.';
+  }else{
+    const m=matchKB(q);
+    if(m){status='ANSWERED';text=m.item.a;cite='Source: '+m.item.src+' · Category: '+m.item.cat;}
+    else{status='NOT_KNOWN';text='Not found in supplied BIE documents. Please contact BIE or raise a ticket.';}
+  }
+  if(!dry){state.log.unshift({at:new Date().toISOString(),q:q,status:status,cat:cat,source:cite,ref:ref});save();}
+  return {status:status,text:text,cite:cite,ref:ref,cat:cat};
+}
+
+/* ---------- UI ---------- */
+function bubble(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;
+  el('chat').appendChild(d);el('chat').scrollTop=el('chat').scrollHeight;}
+function ask(q){
+  if(!q.trim())return;
+  bubble('u',esc(q));
+  const r=respond(q,false);
+  const badge=r.status==='ANSWERED'?'<span class="badge ok">ANSWERED</span>':
+    r.status==='TICKET'?'<span class="badge tk">TICKET</span>':'<span class="badge no">NOT KNOWN</span>';
+  bubble('b',badge+esc(r.text)+(r.cite?'<span class="cite">'+esc(r.cite)+'</span>':'')+
+    (r.ref?'<span class="cite">Reference: '+esc(r.ref)+'</span>':''));
+  render();
+}
+function render(){
+  const total=state.log.length, ans=state.log.filter(x=>x.status==='ANSWERED').length,
+        unk=state.log.filter(x=>x.status==='NOT_KNOWN').length,
+        tkt=state.log.filter(x=>x.status==='TICKET').length;
+  el('tiles').innerHTML=
+    '<div class="tile"><div class="v">'+total+'</div><div class="l">Total queries</div></div>'+
+    '<div class="tile"><div class="v">'+ans+'</div><div class="l">Answered (with citation)</div></div>'+
+    '<div class="tile"><div class="v">'+unk+'</div><div class="l">Not known</div></div>'+
+    '<div class="tile"><div class="v">'+tkt+'</div><div class="l">Ticketed / validation</div></div>';
+  let html='<table><tr><th>Category</th><th>Total</th><th>Answered</th><th>Not known</th><th>Ticket</th></tr>';
+  CATEGORIES.forEach(c=>{const rows=state.log.filter(x=>x.cat===c);
+    html+='<tr><td>'+esc(c)+'</td><td>'+rows.length+'</td><td>'+rows.filter(x=>x.status==='ANSWERED').length+
+      '</td><td>'+rows.filter(x=>x.status==='NOT_KNOWN').length+'</td><td>'+rows.filter(x=>x.status==='TICKET').length+'</td></tr>';});
+  html+='</table>';el('cat_table').innerHTML=html;
+  const unqs=state.log.filter(x=>x.status==='NOT_KNOWN').map(x=>x.q);
+  el('unknowns').innerHTML=unqs.length?'<table><tr><th>Question</th><th>Count</th></tr>'+
+    Object.entries(unqs.reduce((a,q)=>{a[q]=(a[q]||0)+1;return a;},{}))
+      .sort((a,b)=>b[1]-a[1]).slice(0,6).map(x=>'<tr><td>'+esc(x[0])+'</td><td>'+x[1]+'</td></tr>').join('')+'</table>':
+    '<div class="muted">No unknown questions yet</div>';
+  el('ticket_table').innerHTML=state.tickets.length?'<table><tr><th>Ref</th><th>Category</th><th>Status</th><th>Escalation</th></tr>'+
+    state.tickets.slice(0,8).map(t=>'<tr><td>'+esc(t.ref)+'</td><td>'+esc(t.cat)+'</td><td>'+esc(t.status)+
+      '</td><td>'+esc(t.level)+'</td></tr>').join('')+'</table>':'<div class="muted">No tickets yet</div>';
+}
+function el(id){return document.getElementById(id);}
+el('chips').innerHTML=CATEGORIES.map(c=>'<button class="chip" data-c="'+esc(c)+'">'+esc(c)+'</button>').join('');
+el('chips').onclick=e=>{if(e.target.dataset.c)ask('Tell me about '+e.target.dataset.c);};
+el('send').onclick=()=>{ask(el('q').value);el('q').value='';};
+el('q').onkeydown=e=>{if(e.key==='Enter'){ask(el('q').value);el('q').value='';}};
+el('raise').onclick=()=>ask('Register technical complaint');
+el('check_ticket').onclick=()=>{
+  const ref=el('ticket_ref').value.trim().toUpperCase();
+  const t=state.tickets.find(x=>x.ref===ref);
+  bubble('u','Check status '+ref);
+  bubble('b',t?'<span class="badge tk">TICKET</span> '+esc(t.ref)+' · '+esc(t.status)+' · '+esc(t.level)+' · SLA '+esc(t.sla):
+    'Ticket '+esc(ref)+' not found in this local demo.');
+};
+el('reset').onclick=()=>{localStorage.removeItem(KEY);state={log:[],tickets:[],seq:0};el('chat').innerHTML='';render();};
+el('run_eval').onclick=()=>{
+  let pass=0,lines=EVAL.map(([q,exp])=>{const got=respond(q,true).status;const ok=got===exp;if(ok)pass++;
+    return (ok?'PASS':'FAIL')+' — '+q+' → '+got+' (expected '+exp+')';});
+  el('eval_out').innerHTML='<pre>'+pass+' / '+EVAL.length+' passed\n'+lines.join('\n')+'</pre>';
+};
+render();
+</script>
+</body>
+</html>
