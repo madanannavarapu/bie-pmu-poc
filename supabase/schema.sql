@@ -90,7 +90,8 @@ on conflict (service_id) do update set
 -- PostgREST needs table-level grants in addition to RLS policies.
 grant usage on schema public to authenticated, anon;
 grant select, insert, update, delete on public.datasets, public.columns, public.rows to authenticated;
-grant select on public.service_registry to authenticated, anon;
+grant select on public.service_registry to anon;
+grant select, update on public.service_registry to authenticated;
 grant select, insert on public.audit_log to authenticated;
 grant usage, select on sequence public.audit_log_id_seq to authenticated;
 
