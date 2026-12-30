@@ -195,7 +195,7 @@ function parseBuffer(ab){
   return {headers:Object.keys(rows[0]),rows:rows};
 }
 function findHeader(headers,needles){
-  return headers.find(h=>needles.some(n=>String(h).toLowerCase().includes(n)));
+  return headers.find(h=>needles.some(n=>String(h).toLowerCase().includes(String(n).toLowerCase())));
 }
 function validate(headers,rows,type){
   const errors=[];
@@ -388,7 +388,7 @@ async function compute(svc,store){
     return {status:'DATA AVAILABLE',groups:{'Audit events':count||0},note:'PMU access log',sets:[]};
   }
   const sets=[];
-  for(const t of svc.inputs){ for(const s of (store[t]||[])) sets.push(s); }
+  for(const t of svc.inputs){ const latest=(store[t]||[])[0]; if(latest) sets.push(latest); }
   if(!sets.length) return {status:'CONDITIONAL',groups:{},note:'Waiting for: '+svc.inputs.join(' / '),sets:[]};
   const src=sets.map(s=>s.dataset.report_type+' v'+s.dataset.version).join(' + ');
   if(svc.executive){
@@ -568,6 +568,7 @@ function selfTest(){
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
   ok(filterRows(['College','District','Status'],[{College:'X',District:'D',Status:'Ok'},{College:'',District:'D',Status:''}],'AFFILIATION').rejected.length===1,'skip blank key row, keep valid rows');
+  ok(findHeader(['District','Affiliation Status'],['District'])==='District','case-insensitive header matching');
   ok(labelStatus('fee_not_paid_for_original_sections').indexOf('FEE NOT PAID')>=0,'readable status label');
   ok(groupRows([{headers:['College','Affiliation Status'],rows:[{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'},{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'}]}],'status',{labels:true,distinct:'college'}).groups['Original sections — FEE NOT PAID (action required)']===1,'distinct college count per group');
   ok(SERVICES.length===32,'32 services registered');
