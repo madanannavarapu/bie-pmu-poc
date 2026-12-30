@@ -2,6 +2,10 @@
 
 One HTML file. Supabase free tier. One tester. 32 services.
 
+## IFP / device tracking
+
+Upload the DEVICE inventory (`DISTRICT`, `MANDAL`, `COLLEGE CODE`, `UDISE CODE`, `COLLEGE NAME`, `PRINCIPAL NAME`, `PHNO`, `SERIAL NO. OF IFP`, `DEVICE NAME`, `IFP MODEL`). Services 20 (panels by district) and 42 (devices per college) work from inventory; service 21 (content monitoring) activates automatically only when power state, content title or after-hours columns are present. The "Device & content compliance (IFP)" report gives model/district breakdowns and health status when supplied. No live telemetry, no device probing, no credentials.
+
 ## Procurement services (registered, CONDITIONAL)
 
 Services 43 price variance, 44 inventory/stock movement and 45 contract/vendor performance are registered but stay CONDITIONAL until the employee uploads matching reports. We flag price variance and track BIE-confirmed status; we do not rank vendors, evaluate bids, award work or negotiate.
