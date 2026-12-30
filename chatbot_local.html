@@ -32,6 +32,7 @@
   input{flex:1}
   button{background:#0b2e4f;color:#fff;border:0;cursor:pointer;font-size:13px}
   button.ghost{background:#fff;color:#0b2e4f;border:1px solid #0b2e4f}
+  button.fb{background:#fff;color:#5a6b7b;border:1px solid #dce4ec;font-size:11px;padding:3px 8px;margin-right:4px}
   table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px}
   th,td{border:1px solid #dce4ec;padding:5px 8px;text-align:left}
   th{background:#eef3f8}
@@ -78,6 +79,17 @@
       <div id="cat_table"></div>
       <h3 style="margin-top:14px">Top unknown questions</h3>
       <div id="unknowns"></div>
+    </div>
+
+    <div class="card">
+      <h2>Add approved document / Q&amp;A (ingestion)</h2>
+      <label>Source name + date/expiry (optional):</label>
+      <input id="ing_src" placeholder="e.g. BIE Fee Circular 2026, dd-mm-yyyy, expires dd-mm-yyyy">
+      <label>Paste content — one question per line, or "Q: … / A: …" blocks, or plain facts (each line is an auto Q&amp;A):</label>
+      <textarea id="ing_text" rows="5" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="Q: What is the admission fee?\nA: …\n\nHow many groups are there?\nMPC, BiPC, CEC, HEC"></textarea>
+      <input id="ing_file" type="file" accept=".txt,.csv,.json" style="margin-top:6px">
+      <div class="row"><button id="ing_add">Add to knowledge base</button><button class="ghost" id="ing_clear">Clear custom KB</button></div>
+      <div id="ing_out" class="muted"></div>
     </div>
 
     <div class="card">
@@ -206,13 +218,39 @@ let mem={};
 function lsGet(k){try{return localStorage.getItem(k);}catch(e){return mem[k]||null;}}
 function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){mem[k]=v;}}
 function lsDel(k){try{localStorage.removeItem(k);}catch(e){delete mem[k];}}
-let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0};
+let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0,lastTopic:'',feedback:{}};
 function save(){lsSet(KEY,JSON.stringify(state));}
+function ctxAugment(q){
+  const s=q.toLowerCase();
+  if((/\bits\b|\bthat\b|\bsame\b|\bthis\b|\bwhat about\b|\bfor it\b/.test(s))&&(state.lastTopic||'')){
+    return q+' '+state.lastTopic;
+  }
+  return q;
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);}
 const STOP=new Set(['the','will','be','this','that','what','how','do','does','i','my','me','give','tell','about','for','of','to','is','are','and','or','a','an','in','on','with','can','you','please','available','have','we','many','much','any','there']);
 const TYPO={'cources':'courses','cource':'course','cours':'courses','course':'courses','admision':'admission','cerificate':'certificate','certificats':'certificates','subjct':'subject','subjcts':'subjects','timetabel':'timetable','exm':'exam','exams':'exam','feess':'fees','group':'groups'};
+const SYN={'fees':'fee','fee':'fees','exam':'examination','examination':'exam','exams':'examination','hallticket':'hall ticket','results':'result','result':'results','marks':'marks memo','memo':'marks memo','certificate':'certificates','certificates':'certificate','login':'college login','timetable':'exam timetable','recounting':'recounting','revaluation':'recounting','reverification':'recounting','scholarship':'scholarships','contact':'helpdesk','phone':'helpdesk','college':'colleges','colleges':'college','admission':'admissions','admissions':'admission','course':'courses','courses':'course','group':'groups','groups':'course groups','due':'deadline','last':'date','dates':'date','student':'students','students':'student','rules':'rule','rule':'rules','procedure':'process','process':'procedure'};
 const GENERIC=new Set(['many','much','have','we','any','there','please','kind','type','total','number']);
-function tokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).map(w=>TYPO[w]||w).filter(w=>w.length>2&&!STOP.has(w));}
+function rawTokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOP.has(w));}
+function lev(a,b){if(a===b)return 0;if(Math.abs(a.length-b.length)>2)return 9;
+  let p=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){let c=[i];for(let j=1;j<=b.length;j++)
+    c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}
+  return p[b.length];}
+let ACTIVE=KB.slice(), VOCAB=[], DOCS=[];
+function buildVocab(){VOCAB=Array.from(new Set([
+  ...ACTIVE.flatMap(k=>k.v.flatMap(v=>rawTokens(v))),
+  ...Object.keys(TYPO), ...Object.keys(SYN)]));}
+function buildDocs(){DOCS=ACTIVE.map(k=>new Set(k.v.flatMap(v=>rawTokens(v).map(fuzzy))));}
+buildVocab();buildDocs();
+function fuzzy(w){if(TYPO[w])return TYPO[w];if(w.length<4||VOCAB.includes(w))return w;
+  const lim=w.length>=7?2:1;let best=w,bd=lim+1;
+  for(const v of VOCAB){if(Math.abs(v.length-w.length)>lim)continue;const d=lev(w,v);if(d<bd){bd=d;best=v;}}
+  return best;}
+function tokens(q){const out=rawTokens(q).map(fuzzy);
+  rawTokens(q).forEach(w=>{const f=fuzzy(w);if(SYN[f])out.push(SYN[f]);});
+  return out.filter((w,i,a)=>a.indexOf(w)===i);}
 function weight(w){return GENERIC.has(w)?0.25:(w==='bie'||w==='bieap'?0.6:1);}
 function nextRef(){state.seq++;return 'BIE-2026-'+String(state.seq).padStart(4,'0');}
 function makeTicket(cat,desc){const ref=nextRef();
@@ -227,14 +265,17 @@ function categoryOf(q){const s=q.toLowerCase();
   if(/fee|office|helpdesk|website|contact/.test(s))return 'General BIEAP Information';
   return 'Student Services';
 }
+const NDOCS=()=>DOCS.length;
+function idf(t){const df=DOCS.filter(d=>d.has(t)).length;return df?Math.log(1+(DOCS.length-df+0.5)/(df+0.5)):0;}
 function matchKB(q){
-  const qset=new Map(tokens(q).map(t=>[t,weight(t)]));
+  const qt=tokens(q), qset=new Map(qt.map(t=>[t,weight(t)]));
   let best=null,bestScore=0;
-  KB.forEach(item=>{
+  ACTIVE.forEach((item,idx)=>{
     item.v.forEach(v=>{
-      const vt=tokens(v); let hitW=0,hits=0;
-      vt.forEach(t=>{if(qset.has(t)){hitW+=qset.get(t);hits++;}});
-      const score=(hitW+hits*0.15)/Math.max(1,Math.sqrt(vt.length));
+      const vt=[...new Set(tokens(v))]; let hitW=0,hits=0,bm=0;
+      vt.forEach(t=>{if(qset.has(t)){hitW+=qset.get(t);hits++;bm+=idf(t);}});
+      const overlap=(hitW+hits*0.15)/Math.max(1,Math.sqrt(vt.length));
+      const score=overlap+(bm*0.08);
       if(score>bestScore){bestScore=score;best=item;}
     });
   });
@@ -271,12 +312,15 @@ function respond(q,dry){
     ref=dry?'BIE-2026-0000':makeTicket(cat,q);
     text='Your complaint has been registered with reference '+ref+' under '+cat+'. Escalation: Chat/PMU desk → team lead → BIE focal point → Commissioner\'s office.';
   }else{
-    const m=matchKB(q);
-    if(m){status='ANSWERED';text=m.item.a;cite='Source: '+m.item.src+' · Category: '+m.item.cat;}
-    else{status='NOT_KNOWN';text='Not found in supplied BIE documents. Please contact BIE or raise a ticket.';}
+    const m=matchKB(ctxAugment(q));
+    if(m){
+      status='ANSWERED';text=m.item.a;cite='Source: '+m.item.src+' · Category: '+m.item.cat;
+      state.lastTopic=m.item.cat+' '+m.item.v.join(' ');
+    }else{status='NOT_KNOWN';text='Not found in supplied BIE documents. Please contact BIE or raise a ticket.';}
   }
-  if(!dry){state.log.unshift({at:new Date().toISOString(),q:q,status:status,cat:cat,source:cite,ref:ref});save();}
-  return {status:status,text:text,cite:cite,ref:ref,cat:cat};
+  let lid='';
+  if(!dry){lid='q'+Date.now()+'_'+state.seq;state.log.unshift({id:lid,at:new Date().toISOString(),q:q,status:status,cat:cat,source:cite,ref:ref,feedback:''});save();}
+  return {status:status,text:text,cite:cite,ref:ref,cat:cat,id:lid};
 }
 
 /* ---------- UI ---------- */
@@ -288,29 +332,67 @@ function ask(q){
   const r=respond(q,false);
   const badge=r.status==='ANSWERED'?'<span class="badge ok">ANSWERED</span>':
     r.status==='TICKET'?'<span class="badge tk">TICKET</span>':'<span class="badge no">NOT KNOWN</span>';
+  const fb=r.status==='ANSWERED'?'<br><button class="fb" onclick="feedback(\''+r.id+'\',\'up\')">👍 helpful</button> <button class="fb" onclick="feedback(\''+r.id+'\',\'down\')">👎 not helpful</button>':'';
   bubble('b',badge+esc(r.text)+(r.cite?'<span class="cite">'+esc(r.cite)+'</span>':'')+
-    (r.ref?'<span class="cite">Reference: '+esc(r.ref)+'</span>':''));
+    (r.ref?'<span class="cite">Reference: '+esc(r.ref)+'</span>':'')+fb);
   render();
+}
+function feedback(id,dir){
+  const e=state.log.find(x=>x.id===id);
+  if(e){e.feedback=dir;save();}
+  render();
+}
+function ingest(){
+  const src=el('ing_src').value.trim()||('Approved document '+new Date().toISOString().slice(0,10));
+  let text=el('ing_text').value.trim(); if(!text && !el('ing_file').files.length){el('ing_out').textContent='Paste content or choose a file first.';return;}
+  const doIngest=(body)=>{
+    const lines=body.split(/\n\s*\n|\n/).map(x=>x.trim()).filter(Boolean);
+    let added=0,curQ=null;
+    for(const ln of lines){
+      let q=ln,a='';
+      if(/^q\s*[:\-]\s*/i.test(ln)){ curQ=ln.replace(/^q\s*[:\-]\s*/i,'').trim(); continue; }
+      if(/^a\s*[:\-]\s*/i.test(ln)){ if(curQ){a=ln.replace(/^a\s*[:\-]\s*/i,'').trim(); ACTIVE.unshift({cat:'General BIEAP Information',v:[curQ],a:a||'See source document.',src:src+' [CUSTOM]'}); added++; curQ=null; } continue; }
+      // plain fact line -> question is the line's keywords; answer is the line
+      ACTIVE.unshift({cat:'General BIEAP Information',v:[ln],a:ln,src:src+' [CUSTOM]'}); added++;
+    }
+    state.customKB=(state.customKB||[]).concat(ACTIVE.slice(0,added));save();buildVocab();buildDocs();
+    el('ing_out').textContent='Added '+added+' entry(ies). Total KB entries: '+ACTIVE.length;
+    el('ing_text').value='';
+  };
+  const f=el('ing_file').files[0];
+  if(f){const r=new FileReader();r.onload=()=>doIngest(String(r.result));r.readAsText(f);}
+  else doIngest(text);
+}
+function clearCustom(){
+  ACTIVE=KB.slice(); state.customKB=[]; save(); buildVocab(); buildDocs();
+  el('ing_out').textContent='Custom KB cleared. Base entries: '+ACTIVE.length; render();
 }
 function render(){
   const total=state.log.length, ans=state.log.filter(x=>x.status==='ANSWERED').length,
         unk=state.log.filter(x=>x.status==='NOT_KNOWN').length,
         tkt=state.log.filter(x=>x.status==='TICKET').length;
+  const up=state.log.filter(x=>x.feedback==='up').length, dn=state.log.filter(x=>x.feedback==='down').length;
+  const acc=up+dn?Math.round(100*up/(up+dn))+'%':'—';
   el('tiles').innerHTML=
     '<div class="tile"><div class="v">'+total+'</div><div class="l">Total queries</div></div>'+
     '<div class="tile"><div class="v">'+ans+'</div><div class="l">Answered (with citation)</div></div>'+
     '<div class="tile"><div class="v">'+unk+'</div><div class="l">Not known</div></div>'+
-    '<div class="tile"><div class="v">'+tkt+'</div><div class="l">Ticketed / validation</div></div>';
+    '<div class="tile"><div class="v">'+tkt+'</div><div class="l">Ticketed / validation</div></div>'+
+    '<div class="tile"><div class="v">'+acc+'</div><div class="l">Answer accuracy (up vs down)</div></div>';
   let html='<table><tr><th>Category</th><th>Total</th><th>Answered</th><th>Not known</th><th>Ticket</th></tr>';
   CATEGORIES.forEach(c=>{const rows=state.log.filter(x=>x.cat===c);
     html+='<tr><td>'+esc(c)+'</td><td>'+rows.length+'</td><td>'+rows.filter(x=>x.status==='ANSWERED').length+
       '</td><td>'+rows.filter(x=>x.status==='NOT_KNOWN').length+'</td><td>'+rows.filter(x=>x.status==='TICKET').length+'</td></tr>';});
   html+='</table>';el('cat_table').innerHTML=html;
   const unqs=state.log.filter(x=>x.status==='NOT_KNOWN').map(x=>x.q);
-  el('unknowns').innerHTML=unqs.length?'<table><tr><th>Question</th><th>Count</th></tr>'+
-    Object.entries(unqs.reduce((a,q)=>{a[q]=(a[q]||0)+1;return a;},{}))
-      .sort((a,b)=>b[1]-a[1]).slice(0,6).map(x=>'<tr><td>'+esc(x[0])+'</td><td>'+x[1]+'</td></tr>').join('')+'</table>':
-    '<div class="muted">No unknown questions yet</div>';
+  const bad=state.log.filter(x=>x.feedback==='down').map(x=>x.q);
+  el('unknowns').innerHTML=
+    '<table><tr><th>Top unknown questions</th><th>Count</th></tr>'+
+    (unqs.length?Object.entries(unqs.reduce((a,q)=>{a[q]=(a[q]||0)+1;return a;},{}))
+      .sort((a,b)=>b[1]-a[1]).slice(0,6).map(x=>'<tr><td>'+esc(x[0])+'</td><td>'+x[1]+'</td></tr>').join('')
+      :'<tr><td class="muted">None yet</td><td></td></tr>')+'</table>'+
+    '<table style="margin-top:8px"><tr><th>Answered but marked "not helpful" (review queue)</th></tr>'+
+    (bad.length?bad.slice(0,6).map(q=>'<tr><td>'+esc(q)+'</td></tr>').join(''):'<tr><td class="muted">None yet</td></tr>')+'</table>';
   el('ticket_table').innerHTML=state.tickets.length?'<table><tr><th>Ref</th><th>Category</th><th>Status</th><th>Escalation</th></tr>'+
     state.tickets.slice(0,8).map(t=>'<tr><td>'+esc(t.ref)+'</td><td>'+esc(t.cat)+'</td><td>'+esc(t.status)+
       '</td><td>'+esc(t.level)+'</td></tr>').join('')+'</table>':'<div class="muted">No tickets yet</div>';
@@ -328,12 +410,15 @@ el('check_ticket').onclick=()=>{
   bubble('b',t?'<span class="badge tk">TICKET</span> '+esc(t.ref)+' · '+esc(t.status)+' · '+esc(t.level)+' · SLA '+esc(t.sla):
     'Ticket '+esc(ref)+' not found in this local demo.');
 };
-el('reset').onclick=()=>{lsDel(KEY);state={log:[],tickets:[],seq:0};el('chat').innerHTML='';render();};
+el('reset').onclick=()=>{lsDel(KEY);state={log:[],tickets:[],seq:0,lastTopic:'',feedback:{},customKB:[]};ACTIVE=KB.slice();buildVocab();buildDocs();el('chat').innerHTML='';render();};
+el('ing_add').onclick=ingest;
+el('ing_clear').onclick=clearCustom;
 el('run_eval').onclick=()=>{
   let pass=0,lines=EVAL.map(([q,exp])=>{const got=respond(q,true).status;const ok=got===exp;if(ok)pass++;
     return (ok?'PASS':'FAIL')+' — '+q+' → '+got+' (expected '+exp+')';});
   el('eval_out').innerHTML='<pre>'+pass+' / '+EVAL.length+' passed\n'+lines.join('\n')+'</pre>';
 };
+if(state.customKB && state.customKB.length){ACTIVE=KB.concat(state.customKB);buildVocab();buildDocs();}
 render();
 </script>
 </body>
