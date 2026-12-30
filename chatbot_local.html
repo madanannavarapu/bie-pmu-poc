@@ -56,6 +56,7 @@
     <div class="card">
       <h2>Welcome to BIEAP Virtual Assistant</h2>
       <div class="muted">How can I help you today? Choose a category or type a question.</div>
+      <div class="muted" style="font-weight:600;margin-top:8px">Choose a category:</div>
       <div class="chips" id="chips"></div>
       <div id="chat"></div>
       <div class="row">
@@ -149,8 +150,22 @@ const KB = [
    a:'SAMPLE / UNVERIFIED — Certificate applications are processed as per the notified BIE certificate rules and required documents.', src:'BIE Certificate Manual [SAMPLE] · § — · Date —'},
   {cat:'General BIEAP Information', v:['official website','website','bie website'],
    a:'SAMPLE / UNVERIFIED — Official BIEAP information is published on bie.ap.gov.in and resultsbie.ap.gov.in.', src:'BIE General Information [SAMPLE] · § — · Date —'},
-  {cat:'General BIEAP Information', v:['working hours','office hours','helpdesk'],
-   a:'SAMPLE / UNVERIFIED — Office working hours and helpdesk contacts are published on the official BIEAP website; replace this sample with the approved current details.', src:'BIE Contact Directory [SAMPLE] · § — · Date —'}
+  {cat:'General BIEAP Information', v:['working hours','office hours','helpdesk','contact','contact us','phone','address','office'],
+   a:'SAMPLE / UNVERIFIED — Office working hours and helpdesk contacts are published on the official BIEAP website; replace this sample with the approved current details.', src:'BIE Contact Directory [SAMPLE] · § — · Date —'},
+  {cat:'General BIEAP Information', v:['fee','fees','fee payment','exam fee','affiliation fee','fee structure','payment'],
+   a:'SAMPLE / UNVERIFIED — Fee heads, amounts and due dates are notified by BIE in the current fee circular for the academic year. Individual fee status requires validation.', src:'BIE Fee Circular [SAMPLE] · § — · Date —'},
+  {cat:'Examination & Results', v:['exam','exams','examination','intermediate exams','ipe'],
+   a:'SAMPLE / UNVERIFIED — Intermediate examination notifications, timetables and instructions are published by BIE for each session.', src:'BIE Examination Notification [SAMPLE] · § — · Date —'},
+  {cat:'Certificates & DigiLocker', v:['certificate','certificates','certificate procedure','eligibility certificate','equivalency certificate'],
+   a:'SAMPLE / UNVERIFIED — Certificate applications are processed as per the notified BIE certificate rules and prescribed documents.', src:'BIE Certificate Manual [SAMPLE] · § — · Date —'},
+  {cat:'Student Services', v:['student services','student helpdesk','student'],
+   a:'SAMPLE / UNVERIFIED — Student Services covers examination timetable, hall ticket guidance, results, recounting, migration/transfer certificates and DigiLocker. Ask a specific question.', src:'BIE Student Services Guide [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['admissions','admission','intermediate admission'],
+   a:'SAMPLE / UNVERIFIED — Intermediate admission follows the procedure and timelines notified by BIE for the academic year.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+  {cat:'College Services', v:['college services','college','college portal'],
+   a:'SAMPLE / UNVERIFIED — College Services covers login guidance, student detail correction, new college application, marks entry and attendance queries.', src:'BIE College Manual [SAMPLE] · § — · Date —'},
+  {cat:'General BIEAP Information', v:['general','about bie','bieap','bie'],
+   a:'SAMPLE / UNVERIFIED — BIEAP (Board of Intermediate Education, Andhra Pradesh) publishes notifications and services on bie.ap.gov.in.', src:'BIE General Information [SAMPLE] · § — · Date —'}
 ];
 
 const EVAL = [
@@ -170,8 +185,12 @@ const EVAL = [
 
 /* ---------- local state ---------- */
 const KEY='bie_chatbot_local_v1';
-let state=JSON.parse(localStorage.getItem(KEY)||'null')||{log:[],tickets:[],seq:0};
-function save(){localStorage.setItem(KEY,JSON.stringify(state));}
+let mem={};
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return mem[k]||null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){mem[k]=v;}}
+function lsDel(k){try{localStorage.removeItem(k);}catch(e){delete mem[k];}}
+let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0};
+function save(){lsSet(KEY,JSON.stringify(state));}
 function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);}
 const STOP=new Set(['the','will','be','this','that','what','how','do','does','i','my','me','give','tell','about','for','of','to','is','are','and','or','a','an','in','on','with','can','you','please']);
 function tokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOP.has(w));}
@@ -203,12 +222,16 @@ function respond(q,dry){
   const cat=categoryOf(q), s=q.toLowerCase();
   const personal=/\bmy\b|hall ticket|marks memo|my result|my marks|certificate status|fee status/.test(s) &&
     /show|my|status|get|download|check/.test(s);
-  const complaint=/complaint|register|not working|stuck|raise ticket|ticket/.test(s);
+  const complaint=/complaint|register a|not working|stuck|raise ticket|ticket number|check complaint/.test(s);
   const qp=/question paper/.test(s)&&!/instructions/.test(s);
+  const speculate=/will .*(reduced|increase|changed|declared|announced)|fee be reduced|will i pass|can i get admission/.test(s);
   let status,text,cite='',ref='';
   if(qp){
     status='NOT_KNOWN';
     text='Question-paper content is never provided in chat. General instructions from official circulars are available.';
+  }else if(speculate){
+    status='NOT_KNOWN';
+    text='Not found in supplied BIE documents. Decisions, fee changes and dates must come from an official BIE announcement.';
   }else if(personal){
     status='TICKET';
     const why='Personal status requires identity validation and an approved BIE data source, which are not enabled in this local demo.';
@@ -276,7 +299,7 @@ el('check_ticket').onclick=()=>{
   bubble('b',t?'<span class="badge tk">TICKET</span> '+esc(t.ref)+' · '+esc(t.status)+' · '+esc(t.level)+' · SLA '+esc(t.sla):
     'Ticket '+esc(ref)+' not found in this local demo.');
 };
-el('reset').onclick=()=>{localStorage.removeItem(KEY);state={log:[],tickets:[],seq:0};el('chat').innerHTML='';render();};
+el('reset').onclick=()=>{lsDel(KEY);state={log:[],tickets:[],seq:0};el('chat').innerHTML='';render();};
 el('run_eval').onclick=()=>{
   let pass=0,lines=EVAL.map(([q,exp])=>{const got=respond(q,true).status;const ok=got===exp;if(ok)pass++;
     return (ok?'PASS':'FAIL')+' — '+q+' → '+got+' (expected '+exp+')';});
