@@ -129,7 +129,9 @@ const KB = [
   {cat:'Admissions', v:['college information','list of colleges','college code'],
    a:'SAMPLE / UNVERIFIED — Affiliated college information is available in BIE official college lists and affiliation reports.', src:'BIE College List [SAMPLE] · § — · Date —'},
   {cat:'Admissions', v:['mpc','bipc','cec','hec','groups','subject groups'],
-   a:'SAMPLE / UNVERIFIED — Intermediate subject groups include MPC, BiPC, CEC and HEC. The approved subject combinations for the current year are in the admission notification.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+   a:'SAMPLE / UNVERIFIED — Intermediate subject groups are notified by BIE for the current academic year. Check the current admission notification for the authoritative list and combinations.', src:'BIE Admission Notification [SAMPLE] · § — · Date —'},
+  {cat:'Admissions', v:['courses','course','course groups','how many courses','how many groups','what courses','subject groups','intermediate courses','groups in intermediate'],
+   a:'PUBLIC SOURCE — Intermediate Courses consist of four groups: MPC, BIPC, MEC and CEC. Under APMS there are 52,160 Intermediate seats.', src:'AP Socio-Economic Survey 2024-25, p.184 · https://www.apsdps.ap.gov.in/publications/Socio-Economic-Survey-2024-25.pdf'},
   {cat:'Admissions', v:['eligibility','admission eligibility'],
    a:'SAMPLE / UNVERIFIED — Admission eligibility depends on the qualifying examination and rules notified by BIE for the current session.', src:'BIE Eligibility Rules [SAMPLE] · § — · Date —'},
   {cat:'Admissions', v:['registration issue','student registration'],
@@ -207,8 +209,11 @@ function lsDel(k){try{localStorage.removeItem(k);}catch(e){delete mem[k];}}
 let state=JSON.parse(lsGet(KEY)||'null')||{log:[],tickets:[],seq:0};
 function save(){lsSet(KEY,JSON.stringify(state));}
 function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);}
-const STOP=new Set(['the','will','be','this','that','what','how','do','does','i','my','me','give','tell','about','for','of','to','is','are','and','or','a','an','in','on','with','can','you','please']);
-function tokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOP.has(w));}
+const STOP=new Set(['the','will','be','this','that','what','how','do','does','i','my','me','give','tell','about','for','of','to','is','are','and','or','a','an','in','on','with','can','you','please','available','have','we','many','much','any','there']);
+const TYPO={'cources':'courses','cource':'course','cours':'courses','course':'courses','admision':'admission','cerificate':'certificate','certificats':'certificates','subjct':'subject','subjcts':'subjects','timetabel':'timetable','exm':'exam','exams':'exam','feess':'fees','group':'groups'};
+const GENERIC=new Set(['many','much','have','we','any','there','please','kind','type','total','number']);
+function tokens(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).map(w=>TYPO[w]||w).filter(w=>w.length>2&&!STOP.has(w));}
+function weight(w){return GENERIC.has(w)?0.25:(w==='bie'||w==='bieap'?0.6:1);}
 function nextRef(){state.seq++;return 'BIE-2026-'+String(state.seq).padStart(4,'0');}
 function makeTicket(cat,desc){const ref=nextRef();
   state.tickets.unshift({ref:ref,cat:cat,desc:desc,status:'OPEN',level:'Chat/PMU desk',sla:'24 hours',at:new Date().toISOString()});
@@ -223,11 +228,15 @@ function categoryOf(q){const s=q.toLowerCase();
   return 'Student Services';
 }
 function matchKB(q){
-  const qt=tokens(q); let best=null,bestScore=0;
+  const qset=new Map(tokens(q).map(t=>[t,weight(t)]));
+  let best=null,bestScore=0;
   KB.forEach(item=>{
-    item.v.forEach(v=>{const vt=tokens(v);const hit=vt.filter(t=>qt.includes(t)).length;
-      const score=hit/Math.max(1,Math.sqrt(vt.length));
-      if(score>bestScore){bestScore=score;best=item;}});
+    item.v.forEach(v=>{
+      const vt=tokens(v); let hitW=0,hits=0;
+      vt.forEach(t=>{if(qset.has(t)){hitW+=qset.get(t);hits++;}});
+      const score=(hitW+hits*0.15)/Math.max(1,Math.sqrt(vt.length));
+      if(score>bestScore){bestScore=score;best=item;}
+    });
   });
   return bestScore>=0.55?{item:best,score:bestScore}:null;
 }
