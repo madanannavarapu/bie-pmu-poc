@@ -51,6 +51,48 @@ create table if not exists public.audit_log (
   created_at timestamptz not null default now()
 );
 
+-- BIE chatbot (Stage 1) tables
+create table if not exists public.knowledge_docs (
+  id uuid primary key default gen_random_uuid(),
+  uploader uuid not null references auth.users(id) on delete cascade,
+  category text not null default 'General BIEAP Information',
+  question_variants text not null,
+  answer text not null,
+  answer_te text,
+  source_doc text,
+  section text,
+  doc_date text,
+  expiry_date text,
+  language text not null default 'EN',
+  status text not null default 'UNVERIFIED',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_log (
+  id uuid primary key default gen_random_uuid(),
+  uploader uuid not null references auth.users(id) on delete cascade,
+  channel text not null default 'web',
+  question text not null,
+  status text not null,
+  category text,
+  source_doc text,
+  ref text,
+  feedback text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.tickets (
+  id uuid primary key default gen_random_uuid(),
+  uploader uuid not null references auth.users(id) on delete cascade,
+  ref_no text not null,
+  category text,
+  description text,
+  status text not null default 'OPEN',
+  escalation_level text not null default 'Chat/PMU desk',
+  sla text,
+  created_at timestamptz not null default now()
+);
+
 insert into public.service_registry (service_id, name, status, report_types) values
 (2,'Deadline compliance monitoring','CONDITIONAL',array['AFFILIATION']),
 (20,'Panel & device health (inventory)','CONDITIONAL',array['DEVICE']),
@@ -94,6 +136,7 @@ grant select on public.service_registry to anon;
 grant select, update on public.service_registry to authenticated;
 grant select, insert on public.audit_log to authenticated;
 grant usage, select on sequence public.audit_log_id_seq to authenticated;
+grant select, insert, update, delete on public.knowledge_docs, public.chat_log, public.tickets to authenticated;
 
 -- Row Level Security: the anon key is public, so RLS is the only protection.
 alter table public.datasets enable row level security;
@@ -101,6 +144,9 @@ alter table public.columns enable row level security;
 alter table public.rows enable row level security;
 alter table public.service_registry enable row level security;
 alter table public.audit_log enable row level security;
+alter table public.knowledge_docs enable row level security;
+alter table public.chat_log enable row level security;
+alter table public.tickets enable row level security;
 
 drop policy if exists datasets_select_own on public.datasets;
 drop policy if exists datasets_insert_own on public.datasets;
@@ -128,6 +174,18 @@ drop policy if exists audit_read on public.audit_log;
 drop policy if exists audit_insert on public.audit_log;
 create policy audit_read on public.audit_log for select to authenticated using (true);
 create policy audit_insert on public.audit_log for insert to authenticated with check (auth.uid() = actor);
+
+drop policy if exists knowledge_own on public.knowledge_docs;
+create policy knowledge_own on public.knowledge_docs for all to authenticated
+  using (auth.uid() = uploader) with check (auth.uid() = uploader);
+
+drop policy if exists chat_own on public.chat_log;
+create policy chat_own on public.chat_log for all to authenticated
+  using (auth.uid() = uploader) with check (auth.uid() = uploader);
+
+drop policy if exists tickets_own on public.tickets;
+create policy tickets_own on public.tickets for all to authenticated
+  using (auth.uid() = uploader) with check (auth.uid() = uploader);
 
 -- Original files live in a private bucket, not in Postgres.
 insert into storage.buckets (id, name, public)
