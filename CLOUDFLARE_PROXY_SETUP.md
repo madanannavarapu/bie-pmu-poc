@@ -1,32 +1,23 @@
-# Fix: Supabase blocked on tester's network
+# Supabase access through Cloudflare proxy
 
-The PMU page loads, but `*.supabase.co` is blocked on the tester's network, so sign-in fails with `Failed to fetch`.
-Everything else (schema, data, 32 services, tester account) is fine.
+## deployed
 
-## Fix in 3 minutes (no data migration)
+- Worker script: `bie-pmu-proxy` (`cloudflare-proxy.js`)
+- URL: `https://bie-pmu-api.niadat.com`
+- Route: `bie-pmu-api.niadat.com/*` on the `niadat.com` Cloudflare zone
+- `bie_pmu.html` uses `SUPABASE_URL = 'https://bie-pmu-api.niadat.com'`
 
-1. Open **Cloudflare dashboard → Workers & Pages → Create Worker**.
-2. Give it a name such as `bie-pmu-proxy`, deploy, then click **Edit code** and paste the whole contents of `cloudflare-proxy.js`. Save and deploy.
-3. Copy the worker URL, e.g. `https://bie-pmu-proxy.<your-subdomain>.workers.dev`, and send it to the administrator.
+The Worker forwards Auth, REST and Storage requests to `https://phmempuguttuwrjobmbo.supabase.co` from Cloudflare's edge. No credentials are stored in the Worker.
 
-The administrator changes one line in `bie_pmu.html`:
+## Why this was needed
 
-```js
-const SUPABASE_URL = 'https://<your-worker>.workers.dev';
-```
+Two separate issues blocked sign-in:
 
-Then pushes to `main`. GitHub Pages rebuilds and the tester signs in with the same email/password. All requests, including Auth, Storage uploads and REST, are forwarded by Cloudflare to Supabase.
+1. The Supabase free project auto-paused (`INACTIVE`) after inactivity, so its hostname stopped resolving everywhere. Restored via Management API `POST /v1/projects/phmempuguttuwrjobmbo/restore` → `ACTIVE_HEALTHY`.
+2. The tester's network could not reach `*.supabase.co`. The proxy on `niadat.com` (already reachable) bridges that.
 
-## Why this works
+## Free-tier caution
 
-`workers.dev` resolves and responds on the tester's network while `phmempuguttuwrjobmbo.supabase.co` does not. Cloudflare's edge can reach Supabase, so the Worker bridges the gap. No credentials are in the Worker; it only forwards headers the browser sends.
+Supabase pauses free projects after ~7 days of inactivity. If sign-in ever fails with `Failed to fetch`, check `GET /v1/projects/phmempuguttuwrjobmbo` with the Supabase access token; if status is `INACTIVE`, call `/restore` and wait for `ACTIVE_HEALTHY`.
 
-## Verify
-
-- The login screen shows `Supabase reachable (HTTP 401)` — that means the Worker is answering.
-- Sign in with `bie.tester@niadat.com` and the PMU password.
-- Press **Run self-test** (11 PASS lines), then upload a report.
-
-## Alternative if Cloudflare is not available
-
-Migrate the data layer from Supabase to Firebase (Firestore + Auth) — both `firestore.googleapis.com` and `identitytoolkit.googleapis.com` are reachable on this network. That needs a new Firebase project, a Web API key and a rewrite of the data calls. The Worker is much smaller.
+Note: Cloudflare Bot Fight Mode on `niadat.com` may block non-browser scripts; normal browsers are fine.
