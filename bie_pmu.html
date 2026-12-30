@@ -68,6 +68,19 @@
     <button id="download_summary">Download summary CSV</button>
   </div>
 
+  <div class="card" id="report_card" hidden>
+    <h2>Ask for a report from the uploaded file</h2>
+    <label>Choose what you need</label>
+    <select id="report_type" style="padding:8px;border:1px solid #c7d2de;border-radius:5px;width:420px;max-width:100%">
+      <option value="defaulters">District-wise colleges who did not pay affiliation fee</option>
+      <option value="sections">Original sections only vs original + additional sections</option>
+      <option value="custom">Custom group / filter on this file</option>
+    </select>
+    <div id="report_options"></div>
+    <div><button id="run_report">Generate report</button><button class="ghost" id="download_report">Download CSV</button></div>
+    <div id="report_output"></div>
+  </div>
+
   <div class="card">
     <h2>32 PMU services <span id="version_label" class="muted"></span></h2>
     <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
@@ -106,6 +119,7 @@ const el = id => document.getElementById(id);
 let currentUser = null;
 let serviceCache = {};
 let datasetCache = [];
+let reportStore = {};
 
 /* ---------- report families (order matters: DEVICE first) ---------- */
 const REPORT_TYPES = [
@@ -280,6 +294,21 @@ async function handleUpload(file){
 }
 
 /* ---------- service engine ---------- */
+async function fetchAllRows(datasetId){
+  const {data:sess}=await sb.auth.getSession();
+  if(!sess||!sess.session) throw new Error('Not signed in');
+  const tok=sess.session.access_token;
+  const out=[];
+  for(let offset=0;;offset+=500){
+    const r=await fetch(SUPABASE_URL+'/rest/v1/rows?select=data&dataset_id=eq.'+encodeURIComponent(datasetId)+
+      '&limit=500&offset='+offset,{headers:{apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+tok}});
+    if(!r.ok) throw new Error('Row fetch failed: HTTP '+r.status);
+    const chunk=await r.json();
+    out.push(...chunk.map(x=>x.data));
+    if(chunk.length<500) break;
+  }
+  return out;
+}
 async function loadStore(types){
   const store={};
   for(const type of types){
@@ -291,8 +320,7 @@ async function loadStore(types){
     if(error) throw error;
     store[type]=[];
     for(const ds of (d||[])){
-      const {data:r}=await sb.from('rows').select('data').eq('dataset_id',ds.id);
-      const rows=(r||[]).map(x=>x.data);
+      const rows=await fetchAllRows(ds.id);
       store[type].push({dataset:ds,rows:rows,headers:rows.length?Object.keys(rows[0]):[]});
     }
   }
@@ -409,7 +437,9 @@ function compare(svc,store){
 async function renderServices(){
   const types=[...new Set(SERVICES.flatMap(s=>s.inputs))];
   const store=await loadStore(types);
+  reportStore=store;
   renderSummary(store);
+  renderReportOptions();
   const {data:reg}=await sb.from('service_registry').select('service_id,status');
   const regMap={}; (reg||[]).forEach(r=>regMap[r.service_id]=r.status);
   const regUpdates=[];
@@ -522,6 +552,122 @@ async function deleteDataset(i){
 }
 async function refreshAll(){ await renderServices(); await renderDatasets(); }
 
+/* ---------- report builder (BIE chooses what it needs) ---------- */
+let reportCache=null;
+function latestSet(store){
+  return Object.keys(store).map(k=>store[k][0]).filter(Boolean)
+    .sort((a,b)=>new Date(b.dataset.created_at)-new Date(a.dataset.created_at))[0]||null;
+}
+function distinctValues(rows,header){
+  const s=new Set();
+  rows.forEach(r=>{const v=String(r[header]==null?'':r[header]).trim();if(v)s.add(v);});
+  return Array.from(s).sort();
+}
+function renderReportOptions(){
+  const s=latestSet(reportStore);
+  if(!s){ el('report_card').hidden=true; return; }
+  el('report_card').hidden=false;
+  const kind=el('report_type').value;
+  const h=s.headers;
+  const distCol=findHeader(h,['district']);
+  const codeCol=findHeader(h,['college code','college']);
+  const origCol=findHeader(h,['original sections status']);
+  const addCol=findHeader(h,['additional sections status']);
+  let html='';
+  if(kind==='defaulters'){
+    html='<div class="muted">Filter: '+esc(origCol||'Original Sections Status')+
+      ' = fee_not_paid_for_original_sections · grouped by '+esc(distCol||'District')+
+      ' · distinct '+esc(codeCol||'College')+'</div>';
+  }else if(kind==='sections'){
+    const vals=addCol?distinctValues(s.rows,addCol):[];
+    html='<label>Which value in "'+esc(addCol||'Additional Sections Status')+'" means no additional sections (original only)?</label>'+
+      '<select id="no_add_value" style="padding:8px;border:1px solid #c7d2de;border-radius:5px;width:420px;max-width:100%">'+
+      '<option value="">-- choose rule --</option>'+
+      vals.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select>'+
+      '<div class="muted">We will not guess this rule. Pick the value BIE confirms, then generate.</div>';
+  }else{
+    html='<label>Group by</label><select id="custom_group" style="padding:6px">'+
+      h.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('')+'</select>'+
+      '<label>Filter column (optional)</label><select id="custom_filter_col" style="padding:6px">'+
+      '<option value="">-- none --</option>'+h.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('')+'</select>'+
+      '<label>Filter value contains</label><input id="custom_filter_val" style="padding:6px" placeholder="e.g. fee_not_paid">';
+  }
+  el('report_options').innerHTML=html;
+}
+function runReport(){
+  const s=latestSet(reportStore);
+  if(!s){ return; }
+  const kind=el('report_type').value;
+  const h=s.headers, rows=s.rows;
+  const distCol=findHeader(h,['district']);
+  const codeCol=findHeader(h,['college code','college']);
+  const nameCol=findHeader(h,['college name','college']);
+  const origCol=findHeader(h,['original sections status']);
+  const addCol=findHeader(h,['additional sections status']);
+  let title='',cols=[],data=[],note='';
+  if(kind==='defaulters'){
+    const defaulters=rows.filter(r=>origCol&&String(r[origCol]||'').trim()==='fee_not_paid_for_original_sections');
+    const byDist={};
+    defaulters.forEach(r=>{
+      const d=String(r[distCol]||'(blank)').trim();
+      if(!byDist[d]) byDist[d]={district:d,count:0,colleges:[]};
+      byDist[d].count++;
+      byDist[d].colleges.push(String(r[nameCol]||r[codeCol]||'').trim());
+    });
+    title='District-wise colleges who did not pay affiliation fee ('+s.dataset.report_type+' v'+s.dataset.version+')';
+    note='Source: '+s.dataset.file_name+' · '+defaulters.length+' colleges · '+Object.keys(byDist).length+' districts';
+    cols=['District','Colleges not paid','College names'];
+    data=Object.values(byDist).sort((a,b)=>b.count-a.count).map(x=>[x.district,x.count,x.colleges.join('; ')]);
+  }else if(kind==='sections'){
+    const rule=el('no_add_value')?el('no_add_value').value:'';
+    if(!rule){
+      el('report_output').innerHTML='<p class="muted">Choose the "no additional sections" rule first, then generate.</p>';
+      return;
+    }
+    const counts={},
+      origOnly=rows.filter(r=>String(r[addCol]||'').trim()===rule),
+      both=rows.filter(r=>String(r[addCol]||'').trim()!==rule);
+    rows.forEach(r=>{
+      const d=String(r[distCol]||'(blank)').trim();
+      if(!counts[d]) counts[d]={district:d,originalOnly:0,both:0};
+      if(String(r[addCol]||'').trim()===rule) counts[d].originalOnly++; else counts[d].both++;
+    });
+    title='Original only vs original + additional sections';
+    note='Rule used: "'+rule+'" = original only · '+origOnly.length+' original only · '+both.length+' with additional sections · '+s.dataset.file_name;
+    cols=['District','Original sections only','Original + additional sections','Total colleges'];
+    data=Object.values(counts).sort((a,b)=>b.originalOnly+b.both-(a.originalOnly+a.both))
+      .map(x=>[x.district,x.originalOnly,x.both,x.originalOnly+x.both]);
+    data.push(['TOTAL',origOnly.length,both.length,rows.length]);
+  }else{
+    const gc=el('custom_group').value, fc=el('custom_filter_col').value, fv=(el('custom_filter_val').value||'').toLowerCase();
+    const filtered=fv&&fc?rows.filter(r=>String(r[fc]||'').toLowerCase().includes(fv)):rows;
+    const g={};
+    filtered.forEach(r=>{const k=String(r[gc]||'(blank)').trim();g[k]=(g[k]||0)+1;});
+    title='Custom report — grouped by '+gc+(fv&&fc?' · filter '+fc+' contains '+fv:'');
+    note=filtered.length+' rows · '+s.dataset.file_name+' v'+s.dataset.version;
+    cols=[gc,'Count'];
+    data=Object.keys(g).sort().map(k=>[k,g[k]]);
+  }
+  reportCache={title:title,note:note,cols:cols,data:data};
+  let html='<h3>'+esc(title)+'</h3><div class="muted">'+esc(note)+'</div>'+
+    '<table><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>';
+  data.forEach(row=>{html+='<tr>'+row.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>';});
+  html+='</table>';
+  el('report_output').innerHTML=html;
+}
+async function downloadReport(){
+  if(!reportCache||!currentUser){ alert('Generate a report first'); return; }
+  const r=reportCache,lines=[];
+  lines.push(['# '+r.title].map(csvCell).join(','));
+  lines.push(['# '+r.note+' | exported by '+currentUser.email+' | '+new Date().toISOString()].map(csvCell).join(','));
+  lines.push(r.cols.map(csvCell).join(','));
+  r.data.forEach(row=>lines.push(row.map(csvCell).join(',')));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='bie_pmu_requested_report.csv'; a.click(); URL.revokeObjectURL(a.href);
+  await audit('EXPORT',null,'requested report: '+r.title);
+}
+
 /* ---------- auth / UI ---------- */
 async function signIn(){
   el('login_error').textContent='';
@@ -571,6 +717,7 @@ function selfTest(){
   ok(findHeader(['District','Affiliation Status'],['District'])==='District','case-insensitive header matching');
   ok(labelStatus('fee_not_paid_for_original_sections').indexOf('FEE NOT PAID')>=0,'readable status label');
   ok(groupRows([{headers:['College','Affiliation Status'],rows:[{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'},{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'}]}],'status',{labels:true,distinct:'college'}).groups['Original sections — FEE NOT PAID (action required)']===1,'distinct college count per group');
+  ok(distinctValues([{A:'x'},{A:'y'},{A:'x'}],'A').length===2,'distinct values helper');
   ok(SERVICES.length===32,'32 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
@@ -578,6 +725,9 @@ el('signin').onclick=signIn; el('signout').onclick=signOut;
 el('upload').onclick=()=>{const f=el('file').files[0];if(f)handleUpload(f);};
 el('refresh').onclick=refreshAll; el('refresh_data').onclick=renderDatasets; el('selftest').onclick=selfTest;
 el('download_summary').onclick=downloadSummary;
+el('report_type').onchange=renderReportOptions;
+el('run_report').onclick=runReport;
+el('download_report').onclick=downloadReport;
 sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin();});
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
 checkConnection();
