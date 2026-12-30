@@ -27,6 +27,12 @@
   .badge.data{background:#e4f3e9;color:#1e7a46}
   .badge.wait{background:#fdf0e0;color:#b45309}
   .badge.mock{background:#f2e8fb;color:#6b21a8}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+  .tile{background:#f5f8fb;border:1px solid #dce4ec;border-radius:7px;padding:10px}
+  .tile .v{font-size:22px;font-weight:700;color:#0b2e4f}
+  .tile .l{font-size:12px;color:#5a6b7b}
+  .tile.warn{background:#fdf0e0;border-color:#f3d5a5}
+  .tile.warn .v{color:#b45309}
   .muted{color:#5a6b7b;font-size:12px}
   #log,#errors,#selftest_out,#delete_out{white-space:pre-wrap;font:12px/1.5 Consolas,monospace;margin-top:8px}
   #errors{color:#b45309}
@@ -54,6 +60,12 @@
     <input id="file" type="file" accept=".csv,.xlsx,.xls">
     <div><button id="upload">Upload &amp; process</button><button class="ghost" id="refresh">Refresh services</button></div>
     <div id="log"></div><div id="errors"></div>
+  </div>
+
+  <div class="card" id="summary_card" hidden>
+    <h2>Management summary <span id="summary_source" class="muted"></span></h2>
+    <div id="summary_body"></div>
+    <button id="download_summary">Download summary CSV</button>
   </div>
 
   <div class="card">
@@ -115,14 +127,14 @@ const REPORT_TYPES = [
   { type:'SMS', kw:['sms','mobile'], required:[] },
 ];
 
-/* ---------- 29 services on one engine ---------- */
+/* ---------- 32 services on one engine ---------- */
 const SERVICES = [
-  {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status'},
-  {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'status'},
-  {id:5,name:'Pending items & renewals',inputs:['AFFILIATION'],field:'status'},
+  {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status',labels:true},
+  {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'district',distinct:'college'},
+  {id:5,name:'Pending items & renewals',inputs:['AFFILIATION'],field:'district',filter:'fee_not_paid'},
   {id:6,name:'Fee reconciliation',inputs:['FEE'],field:'status'},
-  {id:9,name:'CAG audit preparation',inputs:['AFFILIATION','FEE'],field:'status'},
-  {id:10,name:'Academic calendar management',inputs:['EXAM','AFFILIATION'],field:'status'},
+  {id:9,name:'CAG audit preparation',inputs:['AFFILIATION','FEE'],field:'status',labels:true,distinct:'college'},
+  {id:10,name:'Academic calendar management',inputs:['EXAM','AFFILIATION'],field:null,pendingNote:'Waiting for academic calendar / timetable columns'},
   {id:12,name:'Eligibility / equivalency tracking',inputs:['CERTIFICATE'],field:'status'},
   {id:13,name:'NEP implementation advisory',inputs:[],field:null,mock:true},
   {id:14,name:'MIS & predictive analytics',inputs:[],field:null,mock:true},
@@ -132,13 +144,13 @@ const SERVICES = [
   {id:42,name:'Device distribution by college',inputs:['DEVICE'],field:'college'},
   {id:23,name:'Data privacy / IT Act compliance',inputs:['AUDIT'],field:null,audit:true},
   {id:25,name:'District coordination review',inputs:['AFFILIATION','RESULT'],field:'district'},
-  {id:26,name:'Board meeting support',inputs:['AFFILIATION','RESULT','FEE'],field:'status'},
+  {id:26,name:'Board meeting support',inputs:['AFFILIATION','RESULT','FEE'],field:'status',labels:true,executive:true},
   {id:27,name:'Hall ticket tracking',inputs:['EXAM'],field:'status'},
   {id:28,name:'Exam centre allocation analysis',inputs:['EXAM'],field:'centre'},
   {id:29,name:'Invigilator deployment roster',inputs:['EXAM'],field:'status'},
   {id:31,name:'Recount / revaluation tracking',inputs:['EXAM'],field:'status'},
   {id:32,name:'Supplementary exam cycle',inputs:['RESULT','EXAM'],field:'status'},
-  {id:33,name:'Affiliation document review',inputs:['AFFILIATION','INFRASTRUCTURE'],field:'status'},
+  {id:33,name:'Affiliation document review',inputs:['AFFILIATION','INFRASTRUCTURE'],field:'college',filter:'fee_not_paid'},
   {id:34,name:'Practical / vocational scheduling',inputs:['EXAM'],field:'status'},
   {id:36,name:'Data quality & intake reconciliation',inputs:['ADMISSION'],field:'status'},
   {id:37,name:'Staffing & subject-mapping gap',inputs:['TEACHER'],field:'status'},
@@ -291,13 +303,81 @@ function pickField(headers,preferred){
   for(const c of cand){ const h=findHeader(headers,[c]); if(h) return h; }
   return headers[0]||null;
 }
-function groupRows(sets,field){
-  const groups={}; let total=0;
+const STATUS_LABELS = {
+  'applied_for_original_sections_current_year_and_paid': 'Original sections — fee paid (current year)',
+  'applied_lastyear_paid_for_original_sections_valid_for_current_year': 'Original sections — carried over (paid last year)',
+  'fee_not_paid_for_original_sections': 'Original sections — FEE NOT PAID (action required)'
+};
+function labelStatus(v){
+  const s=String(v||'').trim();
+  return STATUS_LABELS[s] || s.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+}
+function svcOpts(svc){
+  return {labels:!!svc.labels,filter:svc.filter?String(svc.filter).toLowerCase():null,distinct:svc.distinct||null};
+}
+function groupRows(sets,field,opts={}){
+  const groups={}; const seenByGroup={};
   sets.forEach(s=>{
     const key=pickField(s.headers,field);
-    s.rows.forEach(r=>{ const k=key?String(r[key]||'(blank)'):'(no key column)'; groups[k]=(groups[k]||0)+1; total++; });
+    const dKey=opts.distinct?findHeader(s.headers,[opts.distinct]):null;
+    s.rows.forEach(r=>{
+      if(opts.filter && !String(Object.values(r).join(' ')).toLowerCase().includes(opts.filter)) return;
+      let k=key?String(r[key]==null?'':r[key]).trim():'(no key column)';
+      if(!k) k='(blank)';
+      if(opts.labels && (field==='status'||/status/.test(String(key||'').toLowerCase()))) k=labelStatus(k);
+      if(opts.distinct){
+        if(!dKey) return;
+        const dv=String(r[dKey]==null?'':r[dKey]).trim();
+        if(!dv) return;
+        if(!seenByGroup[k]) seenByGroup[k]=new Set();
+        if(seenByGroup[k].has(dv)) return;
+        seenByGroup[k].add(dv);
+      }
+      groups[k]=(groups[k]||0)+1;
+    });
   });
-  return {groups:groups,total:total};
+  return {groups:groups};
+}
+let summaryCache=null;
+function renderSummary(store){
+  const s=(store['AFFILIATION']&&store['AFFILIATION'][0]) ||
+          Object.keys(store).map(k=>store[k][0]).find(Boolean);
+  if(!s){ summaryCache=null; el('summary_card').hidden=true; return; }
+  const rows=s.rows, headers=s.headers;
+  const collegeKey=findHeader(headers,['college code','college']);
+  const districtKey=findHeader(headers,['district']);
+  const statusKey=findHeader(headers,['status']);
+  const colleges=new Set(rows.map(r=>String(r[collegeKey]||'').trim()).filter(Boolean));
+  const districts=new Set(rows.map(r=>String(r[districtKey]||'').trim()).filter(Boolean));
+  const statusGroups=statusKey?groupRows([s],statusKey,{labels:true}).groups:{};
+  const actionKey=Object.keys(statusGroups).find(k=>/fee not paid|not paid|pending|overdue|deficien/i.test(k));
+  const actionCount=actionKey?statusGroups[actionKey]:0;
+  const totalByDistrict=districtKey?groupRows([s],districtKey).groups:{};
+  const pendingByDistrict=districtKey?groupRows([s],districtKey,{filter:'fee_not_paid'}).groups:{};
+  const top=Object.keys(totalByDistrict)
+    .sort((a,b)=>(pendingByDistrict[b]||0)-(pendingByDistrict[a]||0)||totalByDistrict[b]-totalByDistrict[a])
+    .slice(0,6).map(d=>({district:d,records:totalByDistrict[d],action:pendingByDistrict[d]||0}));
+  summaryCache={source:s.dataset,statusGroups:statusGroups,total:rows.length,colleges:colleges.size,
+                districts:districts.size,actionLabel:actionKey||'Action required',actionCount:actionCount,top:top,
+                statusColumn:statusKey||'Status',districtColumn:districtKey||'District'};
+  el('summary_source').textContent=s.dataset.report_type+' v'+s.dataset.version+' · '+s.dataset.file_name;
+  let html='<div class="tiles">'+
+    '<div class="tile"><div class="v">'+rows.length+'</div><div class="l">Records processed</div></div>'+
+    '<div class="tile"><div class="v">'+(colleges.size||'—')+'</div><div class="l">Distinct colleges</div></div>'+
+    '<div class="tile"><div class="v">'+(districts.size||'—')+'</div><div class="l">Districts covered</div></div>'+
+    '<div class="tile warn"><div class="v">'+actionCount+'</div><div class="l">'+esc(summaryCache.actionLabel)+'</div></div>'+
+    '</div>';
+  html+='<table><tr><th>'+esc(summaryCache.statusColumn)+' (readable label)</th><th>Count</th></tr>';
+  Object.keys(statusGroups).sort().forEach(k=>{html+='<tr><td>'+esc(k)+'</td><td>'+statusGroups[k]+'</td></tr>';});
+  if(!Object.keys(statusGroups).length) html+='<tr><td colspan="2">No status column</td></tr>';
+  html+='</table>';
+  if(top.length){
+    html+='<table><tr><th>Top districts by action required</th><th>Records</th><th>Action required</th></tr>';
+    top.forEach(t=>{html+='<tr><td>'+esc(t.district)+'</td><td>'+t.records+'</td><td>'+t.action+'</td></tr>';});
+    html+='</table>';
+  }
+  el('summary_body').innerHTML=html;
+  el('summary_card').hidden=false;
 }
 async function compute(svc,store){
   if(svc.mock) return {status:'MOCK',groups:{},note:'Public data not loaded',sets:[]};
@@ -310,19 +390,26 @@ async function compute(svc,store){
   const sets=[];
   for(const t of svc.inputs){ for(const s of (store[t]||[])) sets.push(s); }
   if(!sets.length) return {status:'CONDITIONAL',groups:{},note:'Waiting for: '+svc.inputs.join(' / '),sets:[]};
-  const res=groupRows(sets,svc.field);
-  return {status:'DATA AVAILABLE',groups:res.groups,note:sets.map(s=>s.dataset.report_type+' v'+s.dataset.version).join(' + '),sets:sets};
+  const src=sets.map(s=>s.dataset.report_type+' v'+s.dataset.version).join(' + ');
+  if(svc.executive){
+    return {status:'DATA AVAILABLE',groups:summaryCache?summaryCache.statusGroups:{},
+            note:'Executive view · '+summaryCache.actionCount+' action required · '+summaryCache.colleges+' colleges · '+src,sets:sets};
+  }
+  const res=groupRows(sets,svc.field,svcOpts(svc));
+  return {status:'DATA AVAILABLE',groups:res.groups,note:src,sets:sets};
 }
 function compare(svc,store){
   if(svc.inputs.length!==1) return null;
   const versions=store[svc.inputs[0]]||[];
   if(versions.length<2) return null;
-  return {current:groupRows([versions[0]],svc.field).groups,previous:groupRows([versions[1]],svc.field).groups,
+  const opts=svcOpts(svc);
+  return {current:groupRows([versions[0]],svc.field,opts).groups,previous:groupRows([versions[1]],svc.field,opts).groups,
           curV:versions[0].dataset.version,prevV:versions[1].dataset.version};
 }
 async function renderServices(){
   const types=[...new Set(SERVICES.flatMap(s=>s.inputs))];
   const store=await loadStore(types);
+  renderSummary(store);
   const {data:reg}=await sb.from('service_registry').select('service_id,status');
   const regMap={}; (reg||[]).forEach(r=>regMap[r.service_id]=r.status);
   const regUpdates=[];
@@ -362,6 +449,25 @@ async function downloadService(id){
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   a.download='service'+svc.id+'_report.csv'; a.click(); URL.revokeObjectURL(a.href);
   await audit('EXPORT',null,'service '+svc.id);
+}
+async function downloadSummary(){
+  if(!summaryCache||!currentUser){ alert('No uploaded report yet'); return; }
+  const s=summaryCache; const lines=[];
+  lines.push(['# BIE PMU management summary — '+s.source.report_type+' v'+s.source.version].map(csvCell).join(','));
+  lines.push(['# Exported by',currentUser.email,'|',new Date().toISOString()].map(csvCell).join(','));
+  lines.push(['Records',s.total,'Colleges',s.colleges,'Districts',s.districts].map(csvCell).join(','));
+  lines.push([]);
+  lines.push([s.statusColumn,'Count'].map(csvCell).join(','));
+  Object.keys(s.statusGroups).sort().forEach(k=>lines.push([k,s.statusGroups[k]].map(csvCell).join(',')));
+  if(s.top.length){
+    lines.push([]);
+    lines.push(['Top district','Records','Action required'].map(csvCell).join(','));
+    s.top.forEach(t=>lines.push([t.district,t.records,t.action].map(csvCell).join(',')));
+  }
+  const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='management_summary_v'+s.source.version+'.csv'; a.click(); URL.revokeObjectURL(a.href);
+  await audit('EXPORT',null,'management summary');
 }
 
 /* ---------- datasets & retention ---------- */
@@ -462,12 +568,15 @@ function selfTest(){
   ok(tag('Roll No')==='roll','tag roll as text');
   ok(validate(['College','Status'],[{College:'X',Status:'Ok'}],'AFFILIATION').some(e=>e.indexOf('district')>=0),'validate missing district');
   ok(filterRows(['College','District','Status'],[{College:'X',District:'D',Status:'Ok'},{College:'',District:'D',Status:''}],'AFFILIATION').rejected.length===1,'skip blank key row, keep valid rows');
+  ok(labelStatus('fee_not_paid_for_original_sections').indexOf('FEE NOT PAID')>=0,'readable status label');
+  ok(groupRows([{headers:['College','Affiliation Status'],rows:[{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'},{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'}]}],'status',{labels:true,distinct:'college'}).groups['Original sections — FEE NOT PAID (action required)']===1,'distinct college count per group');
   ok(SERVICES.length===32,'32 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;
 el('upload').onclick=()=>{const f=el('file').files[0];if(f)handleUpload(f);};
 el('refresh').onclick=refreshAll; el('refresh_data').onclick=renderDatasets; el('selftest').onclick=selfTest;
+el('download_summary').onclick=downloadSummary;
 sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin();});
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
 checkConnection();
