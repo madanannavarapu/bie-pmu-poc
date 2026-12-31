@@ -202,9 +202,9 @@ const SERVICES = [
   {id:13,name:'NEP implementation advisory',inputs:[],field:null,mock:true,shape:'STUDENT · CREDITS EARNED · PROGRAMME · PROGRESS',ex:'R2026001 | 42 of 60 | BSc | 70%'},
   {id:14,name:'MIS & predictive analytics',inputs:[],field:null,mock:true,shape:'COLLEGE · YEAR · ENROLMENT · DROPOUT RISK',ex:'ABC Jr College | 2025-26 | 812 | HIGH'},
   {id:15,name:'Result compilation tracking',inputs:['RESULT'],field:'status',shape:'COLLEGE · EXAM · RESULT STATUS · COMPILED ON',ex:'ABC Jr College | Inter II Year | COMPILED | 2026-04-22'},
-  {id:16,name:'BIGRS grievance management',inputs:[],field:null,mock:true,shape:'GRNO · CATEGORY · DISTRICT · RECEIVED · DISPOSED · SLA',ex:'GR-2026-0871 | Hall ticket | Guntur | 24 | 19 | 2 OPEN > SLA'},
+  {id:16,name:'BIGRS grievance management',inputs:['GRIEVANCE'],field:'status',shape:'GRNO · CATEGORY · DISTRICT · RECEIVED · DISPOSED · SLA · STATUS',ex:'GR-2026-0871 | Hall ticket | Guntur | 24 | 19 | 2 OPEN > SLA | UNDER PROCESS'},
   {id:17,name:'Circular issuance & read-receipt tracking',inputs:[],field:null,mock:true,shape:'CIRCULAR NO · SUBJECT · ISSUED TO · ACK ON · REMINDER',ex:'CIR/2026/41 | Exam fee schedule | 642 colleges | 588 ack | 54 reminded'},
-  {id:18,name:'SMS / Email / WhatsApp blast tracking',inputs:[],field:null,mock:true,shape:'BLAST ID · CHANNEL · RECIPIENTS · DELIVERED · FAILED · RATE',ex:'BL-2026-019 | SMS | 642 | 631 | 11 | 98.3%'},
+  {id:18,name:'SMS / Email / WhatsApp blast tracking',inputs:['SMS'],field:'status',shape:'BLAST ID · CHANNEL · RECIPIENTS · DELIVERED · FAILED · RATE · STATUS',ex:'BL-2026-019 | SMS | 642 | 631 | 11 | 98.3% | DELIVERED'},
   {id:19,name:'DigiLocker / Manabadi / WhatsApp publish SLA',inputs:[],field:null,mock:true,shape:'RESULT BATCH · TARGET · PUBLISHED ON · SLA HOURS · STATUS',ex:'Inter 2026 Regular | DigiLocker | 2026-04-28 | 24 | DELAYED'},
   {id:20,name:'Panel & device health (inventory)',inputs:['DEVICE'],field:'district',shape:'DISTRICT · MANDAL · COLLEGE CODE · UDISE CODE · COLLEGE NAME · PRINCIPAL NAME · PHNO · SERIAL NO. OF IFP · DEVICE NAME · IFP MODEL',ex:'Guntur | Guntur U | 1001 | 28120301201 | ABC Jr College | S. Rao | 98480xxxxx | IFP-10023 | IFP-65 | Lenovo'},
   {id:21,name:'Content monitoring (panel watch)',inputs:['DEVICE'],field:null,deviceHealth:true,shape:'DEVICE INVENTORY COLUMNS + POWER STATE · CONTENT TITLE · AFTER HOURS',ex:'IFP-10023 | ABC Jr College | ON | Class 10 Maths | No'},
@@ -233,6 +233,55 @@ const SERVICES = [
   {id:44,name:'Inventory & stock movement',inputs:['INVENTORY'],field:'item',shape:'ITEM · OPENING · CLOSING · CONSUMPTION',ex:'A4 paper (reams) | 320 | 268 | 52'},
   {id:45,name:'Contract & vendor performance',inputs:['CONTRACT'],field:'status',shape:'VENDOR · CONTRACT · MILESTONE · DUE · STATUS',ex:'SkyNet Infra | CTR/2026/09 | Panel installation | 2026-06-30 | ON TRACK'},
 ];
+
+/* ---------- how each service works + sample output (shown when no live data) ---------- */
+const SERVICE_HELP = {
+  1:{how:'Logs every college query with a reference number, owner and status, then reports how many are open, in progress and closed.',demo:[['OPEN',34],['IN PROGRESS',12],['CLOSED THIS WEEK',58]]},
+  2:{how:'Reads the affiliation report, finds deadlines already passed or due inside the window, and lists the colleges responsible.',demo:[['PASSED DEADLINE',7],['DUE IN 7 DAYS',18],['ON TRACK',412]]},
+  3:{how:'Tracks each query against its SLA and sends it to BIE as a case file with the cause when the clock runs out.',demo:[['WITHIN SLA',121],['DUE TODAY',9],['ESCALATED TO BIE',4]]},
+  4:{how:'Groups uploaded results and affiliation data by district and counts the distinct colleges that need intervention.',demo:[['Guntur',23],['Visakhapatnam',17],['Prakasam',14]]},
+  5:{how:'Filters the affiliation report to fee-not-paid rows and groups the pending colleges by district so reminders can go out.',demo:[['Guntur',31],['Nellore',24],['Kurnool',19]]},
+  6:{how:'Groups students by payment status from the fee report so unpaid rows can be chased college by college.',demo:[['PAID',1840],['PART PAID',212],['UNPAID',96]]},
+  7:{how:'Compares sanctioned head-wise amounts against actual spend and flags the colleges with the largest variance.',demo:[['WITHIN SANCTION',41],['OVERSPEND',6],['UNDERSPENT OVER 25%',9]]},
+  8:{how:'Assembles the source page references for each RTI question into a draft ready for officer sign-off.',demo:[['DRAFT FOR SIGN-OFF',5],['AWAITING SOURCE PAGES',3],['ISSUED',22]]},
+  9:{how:'Checks that fee and affiliation evidence exists for every audited college and lists what is still missing.',demo:[['EVIDENCE COMPLETE',88],['MISSING FEE TRAIL',12],['MISSING INSPECTION COPY',7]]},
+  10:{how:'Reads the calendar and timetable columns and reports which events are scheduled, not yet entered or already past.',demo:[['SCHEDULED',46],['NOT YET ENTERED',18],['DATE PASSED',3]]},
+  11:{how:'Follows each credit transfer from the sending to the receiving college and reports transfers stuck past SLA.',demo:[['COMPLETED',302],['IN TRANSIT',41],['STUCK BEYOND SLA',6]]},
+  12:{how:'Groups certificate requests by status so the backlog of equivalency and eligibility cases stays visible.',demo:[['ISSUED',744],['UNDER REVIEW',58],['PENDING DOCUMENTS',17]]},
+  13:{how:'Shows each student credit progress against the NEP requirement so advisers can see who is falling behind.',demo:[['ON TRACK',612],['BEHIND BY 1-2 CREDITS',94],['BEHIND BY 3 OR MORE',21]]},
+  14:{how:'Bands colleges by enrolment and dropout risk from uploaded data to point at where intervention pays off.',demo:[['LOW RISK',181],['MEDIUM RISK',74],['HIGH RISK',29]]},
+  15:{how:'Tracks whether each college has submitted its result data and how long compilation has been pending.',demo:[['COMPILED',498],['AWAITING COLLEGE DATA',37],['OVERDUE',9]]},
+  16:{how:'Groups BIGRS grievances by category and counts received against disposed to show which category is spiking.',demo:[['HALL TICKET',48],['ADMISSION',36],['RESULTS',29]]},
+  17:{how:'Records which colleges acknowledged each circular and reminds those that did not within the set number of hours.',demo:[['ACKNOWLEDGED',588],['REMINDER SENT',41],['NO RESPONSE',13]]},
+  18:{how:'Logs each blast with recipients, deliveries and failures, and alerts when the delivery rate drops below the threshold.',demo:[['DELIVERED',631],['FAILED',11],['PENDING RETRY',4]]},
+  19:{how:'Compares the scheduled publication time with the actual DigiLocker or Manabadi publish time for each result batch.',demo:[['WITHIN SLA',36],['DELAYED',4],['NOT PUBLISHED',2]]},
+  20:{how:'Groups the uploaded IFP inventory by district so panel coverage per district is visible at a glance.',demo:[['Guntur',142],['Visakhapatnam',118],['Kurnool',96]]},
+  21:{how:'Reads power state, content title and after-hours columns from the inventory to show what panels are actually running.',demo:[['CONTENT RUNNING',86],['POWERED OFF',24],['AFTER-HOURS USE',5]]},
+  22:{how:'Records uptime checks per system and reports which portal was down during the checked window.',demo:[['HEALTHY',287],['DEGRADED',11],['DOWN',3]]},
+  23:{how:'Counts PMU access-log events by action so the remote-access audit trail can be produced on demand.',demo:[['SELECT',1420],['INSERT',86],['UPDATE',34]]},
+  24:{how:'Compares contracted SLA targets with measured actuals per vendor and flags breaches for escalation.',demo:[['MEETS SLA',7],['BREACHED',2],['WATCH',1]]},
+  25:{how:'Lists open action items per district with an owner and due date so coordination meetings start from a list.',demo:[['Guntur',23],['Visakhapatnam',17],['Prakasam',14]]},
+  26:{how:'Pulls the headline metrics from the uploaded reports into one flagged view prepared for the board meeting.',demo:[['GREEN',311],['WATCH',74],['RED',26]]},
+  27:{how:'Groups hall-ticket status from the exam report to show which colleges still have unissued tickets.',demo:[['ISSUED',11840],['AWAITING PHOTO',214],['NOT GENERATED',38]]},
+  28:{how:'Compares candidates allotted per centre against its capacity to find over- and under-filled centres.',demo:[['CH-14 Guntur',480],['CH-21 Nellore',512],['CH-33 Kurnool',296]]},
+  29:{how:'Groups invigilator assignments by status so unfilled duty on exam day is visible before the date.',demo:[['CONFIRMED',2412],['UNFILLED',63],['REPLACED',28]]},
+  30:{how:'Checks every paper handoff for a matching custody timestamp and alerts when a log entry is missing.',demo:[['CUSTODY LOG COMPLETE',1876],['MISSING HANDOFF LOG',9],['LATE HANDOFF',14]]},
+  31:{how:'Tracks recount and revaluation requests from submission to result and reports how long each has waited.',demo:[['RESULT ISSUED',842],['UNDER PROCESS',126],['OVERDUE',17]]},
+  32:{how:'Groups supplementary candidates by status to show where the cycle is held up between application and exam.',demo:[['ENROLLED',2140],['FEE PAID',1866],['HALL TICKET ISSUED',1794]]},
+  33:{how:'Lists which affiliation documents are missing per college so replies can be chased before the deadline.',demo:[['ABC Jr College',3],['DEF Degree College',2],['GHI Jr College',2]]},
+  34:{how:'Groups practical and vocational batches by status so unscheduled subjects stand out before the date.',demo:[['SCHEDULED',286],['UNSCHEDULED',52],['CLASH ON DATE',7]]},
+  35:{how:'Tracks events, venues and bookings so double-booked venues and unbooked events are caught early.',demo:[['BOOKED',64],['AWAITING VENUE',11],['DOUBLE BOOKED',3]]},
+  36:{how:'Validates each uploaded admission record field by field and groups the rows that failed a check.',demo:[['VALIDATED',5214],['MISSING FIELD',186],['DUPLICATE ID',23]]},
+  37:{how:'Compares sanctioned against available teachers per subject and groups colleges by the size of the gap.',demo:[['FULL STAFFING',198],['GAP OF 1',64],['GAP OF 2 OR MORE',21]]},
+  38:{how:'Groups pending certificates by status and counts how long each case has been waiting.',demo:[['PENDING',214],['IN PROCESS',87],['ISSUED THIS MONTH',44]]},
+  39:{how:'Compares eligible against covered students per scheme to show coverage shortfalls per college.',demo:[['COVERED',3182],['NOT COVERED',614],['PENDING VERIFICATION',207]]},
+  40:{how:'Groups outstanding exam-day requirements by centre so anything still missing is visible a week out.',demo:[['CH-14 Guntur',6],['CH-21 Nellore',4],['CH-33 Kurnool',2]]},
+  41:{how:'Groups student payments by mode and status so collection and pending amounts reconcile by college.',demo:[['PAID',1840],['PENDING',212],['FAILED OR REFUNDED',14]]},
+  42:{how:'Counts IFP devices per college from the inventory to show where panels are concentrated or missing.',demo:[['ABC Jr College',4],['DEF Degree College',2],['JKL Jr College',1]]},
+  43:{how:'Compares quoted against actual unit price per item and lists purchase orders above the allowed variance.',demo:[['Lab reagent',23],['Printer cartridge',12],['IFP mount',6]]},
+  44:{how:'Reads opening balance, consumption and closing balance to flag items that ran out or were over-issued.',demo:[['HEALTHY STOCK',412],['REORDER SOON',67],['OUT OF STOCK',9]]},
+  45:{how:'Tracks contract milestones against due dates and reports which vendor commitments are slipping.',demo:[['ON TRACK',28],['AT RISK',6],['BREACHED',3]]},
+};
 
 /* ---------- pure functions ---------- */
 function log(msg){ el('log').textContent += msg + '\n'; }
@@ -526,6 +575,8 @@ async function renderServices(){
     const card=document.createElement('div'); card.className='svc';
     let html='<h3>'+svc.id+' · '+esc(svc.name)+'<span class="badge '+badge+'">'+res.status+'</span></h3>';
     html+='<div class="muted">'+esc(res.note)+'</div>';
+    const help=SERVICE_HELP[svc.id]||{};
+    if(help.how) html+='<div class="muted" style="margin-top:4px"><b>How it works:</b> '+esc(help.how)+'</div>';
     if(svc.shape) html+='<details class="shape"><summary>Data shape — employee upload / consultant read-only</summary><div class="muted"><b>Columns:</b> '+esc(svc.shape)+'</div><div class="muted"><b>Example row:</b> '+esc(svc.ex)+'</div></details>';
     const cmp=serviceCache[svc.id].cmp;
     const labs=svcLabels(svc);
@@ -534,7 +585,13 @@ async function renderServices(){
       const cur=res.groups[k]; const prev=cmp?(cmp.previous[k]||0):null;
       html+='<tr><td>'+esc(k)+'</td><td>'+cur+'</td>'+(cmp?'<td>'+prev+'</td><td>'+(cur-prev>0?'+':'')+(cur-prev)+'</td>':'')+'</tr>';
     });
-    if(!Object.keys(res.groups).length) html+='<tr><td colspan="4">No data yet</td></tr>';
+    if(!Object.keys(res.groups).length){
+      const span=cmp?4:2;
+      if(help.demo){
+        html+='<tr><td colspan="'+span+'" class="muted" style="font-weight:600">Sample output — how this will look once data arrives (not live data)</td></tr>';
+        help.demo.forEach(d=>{ html+='<tr><td>'+esc(d[0])+'</td><td>'+d[1]+'</td>'+(cmp?'<td></td><td></td>':'')+'</tr>'; });
+      } else html+='<tr><td colspan="'+span+'">No data yet</td></tr>';
+    }
     html+='</table><button onclick="downloadService('+svc.id+')">Download CSV</button>';
     card.innerHTML=html; el('services').appendChild(card);
     if(regMap[svc.id] && regMap[svc.id]!==res.status) regUpdates.push({id:svc.id,status:res.status});
@@ -905,6 +962,7 @@ function selfTest(){
   ok(distinctValues([{A:'x'},{A:'y'},{A:'x'}],'A').length===2,'distinct values helper');
   ok(deviceColumns(['District','Serial No. of IFP','IFP Model','Power State','Content Title']).power==='Power State','detect device health column');
   ok(SERVICES.length===45,'45 services registered');
+  ok(Object.keys(SERVICE_HELP).length===45 && SERVICES.every(s=>SERVICE_HELP[s.id] && SERVICE_HELP[s.id].demo.length>=2),'45 services have how-it-works + sample output');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;
