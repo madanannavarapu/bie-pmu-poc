@@ -901,11 +901,14 @@ async function renderDashboard(){
     if(logs.length) noteParts.push(logs.length+' query(ies) logged');
     el('dashboard_note').textContent=(noteParts.length?noteParts.join(', ')+'.':'')+' Last updated '+new Date().toLocaleTimeString();
 
-    const catCounts={};
-    CATEGORIES.forEach(c=>catCounts[c]=0);
-    logs.forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
-    const catHtml=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).map(r=>'<div class="tile"><div class="v">'+r[1]+'</div><div class="l">'+esc(r[0])+'</div></div>').join('');
-    el('dashboard_tiles').innerHTML+='<h3 style="margin-top:14px">Queries by category</h3><div class="tiles">'+catHtml+'</div>';
+    const cat={};
+    CATEGORIES.forEach(c=>cat[c]={t:0,a:0,u:0,k:0});
+    logs.forEach(r=>{ const c=cat[r.category]; if(!c) return; c.t++;
+      if(r.status==='ANSWERED') c.a++; else if(r.status==='NOT_KNOWN') c.u++; else if(r.status==='TICKET') c.k++; });
+    const catRows=Object.entries(cat).sort((a,b)=>b[1].t-a[1].t).map(([name,c])=>
+      '<tr><td>'+esc(name)+'</td><td>'+c.t+'</td><td>'+c.a+'</td><td>'+c.u+'</td><td>'+c.k+'</td></tr>').join('');
+    el('dashboard_tiles').innerHTML+='<h3 style="margin-top:14px">Queries by category</h3>'+
+      '<table><tr><th>Category</th><th>Total</th><th>Answered</th><th>Not known</th><th>Ticket</th></tr>'+catRows+'</table>';
 }
 
 /* chatbot engine moved to chatbot_engine.js */
