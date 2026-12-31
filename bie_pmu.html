@@ -796,35 +796,47 @@ async function downloadReport(){
 
 /* ---------- Management dashboard charts ---------- */
 async function renderDashboard(){
+  let datasets=[],svc=[],logs=[];
   try{
-    const {data:datasets,error:dErr}=await sb.from('datasets').select('report_type,file_name,row_count,created_at');
-    const {data:svc,error:sErr}=await sb.from('service_registry').select('service_id,name,status');
-    const {data:logs,error:lErr}=await sb.from('chat_log').select('status,created_at');
+    const {data:d}=await sb.from('datasets').select('report_type,file_name,row_count,created_at');
+    if(d)datasets=d;
+  }catch(e){console.error('datasets error:',e.message);}
+  try{
+    const {data:s}=await sb.from('service_registry').select('service_id,name,status');
+    if(s)svc=s;
+  }catch(e){console.error('service_registry error:',e.message);}
+  try{
+    const {data:l}=await sb.from('chat_log').select('status,created_at');
+    if(l)logs=l;
+  }catch(e){console.error('chat_log error:',e.message);}
 
-    const total=logs?logs.length:0;
-    const answered=logs?logs.filter(x=>x.status==='ANSWERED').length:0;
-    const notKnown=logs?logs.filter(x=>x.status==='NOT_KNOWN').length:0;
-    const ticketed=logs?logs.filter(x=>x.status==='TICKET').length:0;
+  const total=logs.length;
+  const answered=logs.filter(x=>x.status==='ANSWERED').length;
+  const notKnown=logs.filter(x=>x.status==='NOT_KNOWN').length;
+  const ticketed=logs.filter(x=>x.status==='TICKET').length;
 
-    el('dashboard_tiles').innerHTML=
-      '<div class="tile"><div class="v">'+total+'</div><div class="l">Queries</div></div>'+
-      '<div class="tile"><div class="v">'+answered+'</div><div class="l">Answered</div></div>'+
-      '<div class="tile warn"><div class="v">'+notKnown+'</div><div class="l">Not Known</div></div>'+
-      '<div class="tile warn"><div class="v">'+ticketed+'</div><div class="l">Tickets Raised</div></div>';
+  el('dashboard_tiles').innerHTML=
+    '<div class="tile"><div class="v">'+total+'</div><div class="l">Queries</div></div>'+
+    '<div class="tile"><div class="v">'+answered+'</div><div class="l">Answered</div></div>'+
+    '<div class="tile warn"><div class="v">'+notKnown+'</div><div class="l">Not Known</div></div>'+
+    '<div class="tile warn"><div class="v">'+ticketed+'</div><div class="l">Tickets Raised</div></div>';
 
     const noteParts=[];
-    if(datasets) noteParts.push(datasets.length+' report(s) uploaded');
-    if(svc) noteParts.push(svc.length+' service(s) registered');
-    if(logs) noteParts.push(logs.length+' query(ies) logged');
+    if(datasets.length) noteParts.push(datasets.length+' report(s) uploaded');
+    if(svc.length) noteParts.push(svc.length+' service(s) registered');
+    if(logs.length) noteParts.push(logs.length+' query(ies) logged');
     el('dashboard_note').textContent=(noteParts.length?noteParts.join(', ')+'.':'')+' Last updated '+new Date().toLocaleTimeString();
 
-    // Category breakdown
     const catCounts={};
     CATEGORIES.forEach(c=>catCounts[c]=0);
-    (logs||[]).forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
+    logs.forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
     const catHtml=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).map(r=>'<div class="tile"><div class="v">'+r[1]+'</div><div class="l">'+esc(r[0])+'</div></div>').join('');
     el('dashboard_tiles').innerHTML+='<div class="dashboard-sub"><h3 style="margin-top:10px">Queries by category</h3><div class="tiles">'+catHtml+'</div></div>';
-  }catch(e){el('dashboard_tiles').innerHTML='<div class="muted">Dashboard unavailable — check connection.</div>'; el('dashboard_note').textContent='';}
+  }catch(e){
+    console.error('renderDashboard error:',e);
+    el('dashboard_tiles').innerHTML='<div class="muted">Dashboard unavailable — check connection.</div>';
+    el('dashboard_note').textContent='';
+  }
 }
 
 /* chatbot engine moved to chatbot_engine.js */
