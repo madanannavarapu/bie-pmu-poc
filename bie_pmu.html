@@ -137,7 +137,6 @@
 
 <script src="vendor/supabase.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="chatbot_engine.js"></script>
 <style>
   /* Dashboard charts */
   .dashboard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
@@ -832,11 +831,6 @@ async function renderDashboard(){
     logs.forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
     const catHtml=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).map(r=>'<div class="tile"><div class="v">'+r[1]+'</div><div class="l">'+esc(r[0])+'</div></div>').join('');
     el('dashboard_tiles').innerHTML+='<div class="dashboard-sub"><h3 style="margin-top:10px">Queries by category</h3><div class="tiles">'+catHtml+'</div></div>';
-  }catch(e){
-    console.error('renderDashboard error:',e);
-    el('dashboard_tiles').innerHTML='<div class="muted">Dashboard unavailable — check connection.</div>';
-    el('dashboard_note').textContent='';
-  }
 }
 
 /* chatbot engine moved to chatbot_engine.js */
