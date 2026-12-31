@@ -127,6 +127,29 @@
   function weight(w){ return GENERIC.has(w)?0.25:(w==='bie'||w==='bieap'?0.6:1); }
   function buildDocs(){ DOCS=ACTIVE.map(k=>new Set(k.v.flatMap(v=>rawTokens(v).map(fuzzy)))); }
   buildVocab(); buildDocs();
+
+  function renderChips(){
+    el('chat_chips').innerHTML=CATEGORIES.map((c,i)=>'<button type="button" class="chip" data-c="'+esc(c)+'">'+esc(ui.lang==='TE'?CATS_TE[i]:c)+'</button>').join('');
+  }
+
+  function renderDeadlines(){
+    const today=new Date();
+    el('chat_deadlines').innerHTML=DEADLINES.map(d=>{
+      const days=Math.ceil((new Date(d.date)-today)/86400000);
+      if(days<0)return '';
+      return '<div class="tile"><div class="v">'+esc(d.event)+'</div><div class="l">'+days+' day'+(days===1?'':'s')+' left</div></div>';
+    }).join('');
+  }
+
+  function renderCount(){
+    const st = window.state && window.state.log ? window.state.log : [];
+    const total=st.length;
+    const ans=st.filter(x=>x.status==='ANSWERED').length;
+    const unk=st.filter(x=>x.status==='NOT_KNOWN').length;
+    const tkt=st.filter(x=>x.status==='TICKET').length;
+    el('chat_count').textContent='Total '+total+' · Answered '+ans+' · Not known '+unk+' · Ticketed '+tkt;
+  }
+
   function idf(t){ const df=DOCS.filter(d=>d.has(t)).length; return df?Math.log(1+(DOCS.length-df+0.5)/(df+0.5)):0; }
   function matchKB(q){
     const qt=tokens(q), qset=new Map(qt.map(t=>[t,weight(t)]));
