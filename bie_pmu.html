@@ -52,6 +52,7 @@
     <div><button id="signin">Sign in</button></div>
     <div id="conn_status" class="muted" style="margin-top:8px">Checking connection to Supabase...</div>
     <div id="login_error" style="color:#b45309;white-space:pre-wrap;font:12px/1.5 Consolas,monospace"></div>
+    <p class="muted" style="margin-top:10px">The <b>BIEAP Virtual Assistant</b> chatbot and the 32-service dashboard open after sign-in. The offline demo needs no login: <a href="chatbot_local.html">chatbot_local.html</a></p>
   </div>
 
   <div class="card" id="app" hidden>
@@ -477,16 +478,18 @@ function svcLabels(svc){
 }
 async function renderServices(){
   const types=[...new Set(SERVICES.flatMap(s=>s.inputs))];
-  const store=await loadStore(types);
+  let store={};
+  try{ store=await loadStore(types); }catch(e){ store={}; }
   reportStore=store;
-  renderSummary(store);
-  renderReportOptions();
-  const {data:reg}=await sb.from('service_registry').select('service_id,status');
-  const regMap={}; (reg||[]).forEach(r=>regMap[r.service_id]=r.status);
+  try{ renderSummary(store); }catch(e){}
+  try{ renderReportOptions(); }catch(e){}
+  const regMap={};
+  try{ const {data:reg}=await sb.from('service_registry').select('service_id,status'); (reg||[]).forEach(r=>regMap[r.service_id]=r.status); }catch(e){}
   const regUpdates=[];
   el('services').innerHTML='';
   for(const svc of SERVICES){
-    const res=await compute(svc,store);
+    let res;
+    try{ res=await compute(svc,store); }catch(e){ res={status:'CONDITIONAL',groups:{},note:'Data temporarily unavailable',sets:[]}; }
     serviceCache[svc.id]={svc:svc,res:res,cmp:compare(svc,store)};
     const badge=res.status==='DATA AVAILABLE'?'data':res.status==='CONDITIONAL'?'wait':'mock';
     const card=document.createElement('div'); card.className='svc';
