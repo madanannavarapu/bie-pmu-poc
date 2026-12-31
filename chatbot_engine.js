@@ -282,5 +282,6 @@
   el('chat_eval').onclick=runEval;
   el('chat_msgs').addEventListener('click',e=>{ const b=e.target.closest('.cb-fb'); if(b) feedback(b.dataset.id,b.dataset.dir); });
 
+  window.CATEGORIES=CATEGORIES;
   window.Chatbot={ onShow:async()=>{ renderChips(); renderDeadlines(); renderCount(); await loadDocs(); } };
 })();
