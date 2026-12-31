@@ -817,6 +817,13 @@ async function renderDashboard(){
     if(svc) noteParts.push(svc.length+' service(s) registered');
     if(logs) noteParts.push(logs.length+' query(ies) logged');
     el('dashboard_note').textContent=(noteParts.length?noteParts.join(', ')+'.':'')+' Last updated '+new Date().toLocaleTimeString();
+
+    // Category breakdown
+    const catCounts={};
+    CATEGORIES.forEach(c=>catCounts[c]=0);
+    (logs||[]).forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
+    const catHtml=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).map(r=>'<div class="tile"><div class="v">'+r[1]+'</div><div class="l">'+esc(r[0])+'</div></div>').join('');
+    el('dashboard_tiles').innerHTML+='<div class="dashboard-sub"><h3 style="margin-top:10px">Queries by category</h3><div class="tiles">'+catHtml+'</div></div>';
   }catch(e){el('dashboard_tiles').innerHTML='<div class="muted">Dashboard unavailable — check connection.</div>'; el('dashboard_note').textContent='';}
 }
 
