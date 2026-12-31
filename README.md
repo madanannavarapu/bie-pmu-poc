@@ -1,6 +1,6 @@
 # BIE PMU — Phase 3 POC
 
-One HTML file. Supabase free tier. One tester. 32 services.
+One HTML file. Supabase free tier. One tester. 45 services.
 
 ## IFP / device tracking
 
@@ -16,7 +16,7 @@ Upload the file with columns `DISTRICT`, `MANDAL`, `COLLEGE CODE`, `UDISE CODE`,
 
 ## Phase 3 additions
 
-- **32 services** (26 original scope + device inventory 20/42, content monitoring 21, and 43–45 procurement registered CONDITIONAL).
+- **45 services** (1–35 from the BIE service list + PMU services 36–45). Every card carries a **data-shape preview** — the columns a BIE employee would upload (or a BIE consultant read-only fetch would return) plus one example row.
 - **Dataset retention**: each upload is listed with type, version, row count and status. **Delete** marks the dataset, removes the original from Storage, deletes its rows and columns, and records the outcome in the audit log.
 - **Parser versions pinned**: `supabase-js@2.120.0`, `xlsx@0.18.5`.
 - **RLS check** in the inspection workflow confirms anonymous clients cannot read uploaded rows.
@@ -27,7 +27,7 @@ https://madanannavarapu.github.io/bie-pmu-poc/bie_pmu.html — sign in with the 
 
 ## Supabase
 
-Schema: `supabase/schema.sql` (5 tables + grants + RLS + private `uploads` bucket + 32 service definitions). Safe to re-run.
+Schema: `supabase/schema.sql` (5 tables + grants + RLS + private `uploads` bucket + 45 service definitions). Safe to re-run.
 
 GitHub Actions (manual):
 - **Setup Supabase** — apply schema, ensure tester exists
@@ -37,7 +37,7 @@ Secrets: `SUPABASE_DB_PASSWORD`, `TESTER_EMAIL`, `TESTER_PASSWORD`, `SUPABASE_AC
 
 ## Scope
 
-In: 32 services, 16 report families, version comparison, per-service CSV download, dataset delete/retention, audit trail.
+In: 45 services, 16 report families, version comparison, per-service CSV download, dataset delete/retention, audit trail.
 Out: production hardening, real BIE data, public views, other report families beyond the 12.
 
 No real data or secret keys in this repository.

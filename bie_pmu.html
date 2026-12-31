@@ -34,13 +34,16 @@
   .tile.warn{background:#fdf0e0;border-color:#f3d5a5}
   .tile.warn .v{color:#b45309}
   .muted{color:#5a6b7b;font-size:12px}
+  .shape{margin-top:8px;font-size:12px;border-top:1px dashed #dce4ec;padding-top:6px}
+  .shape summary{cursor:pointer;color:#123e68;font-weight:600}
+  .shape .muted{margin-top:4px}
   #log,#errors,#selftest_out,#delete_out{white-space:pre-wrap;font:12px/1.5 Consolas,monospace;margin-top:8px}
   #errors{color:#b45309}
 </style>
 </head>
 <body>
 <header>
-  <h1>BIE PMU — 32 services</h1>
+  <h1>BIE PMU — 45 services</h1>
   <div><span id="who" class="muted"></span> <button class="ghost" id="signout">Sign out</button></div>
 </header>
 
@@ -52,7 +55,7 @@
     <div><button id="signin">Sign in</button></div>
     <div id="conn_status" class="muted" style="margin-top:8px">Checking connection to Supabase...</div>
     <div id="login_error" style="color:#b45309;white-space:pre-wrap;font:12px/1.5 Consolas,monospace"></div>
-    <p class="muted" style="margin-top:10px">The <b>BIEAP Virtual Assistant</b> chatbot and the 32-service dashboard open after sign-in. The offline demo needs no login: <a href="chatbot_local.html">chatbot_local.html</a></p>
+    <p class="muted" style="margin-top:10px">The <b>BIEAP Virtual Assistant</b> chatbot and the 45-service dashboard open after sign-in. The offline demo needs no login: <a href="chatbot_local.html">chatbot_local.html</a></p>
   </div>
 
   <div class="card" id="app" hidden>
@@ -110,12 +113,12 @@
   <div class="card">
     <h2>Management Intelligence</h2>
     <p class="muted">Summary from uploaded reports and query activity.</p>
-    <div class="tiles" id="dashboard_tiles"></div>
+    <div id="dashboard_tiles"></div>
     <p class="muted" id="dashboard_note" style="margin-top:8px"></p>
   </div>
 
   <div class="card">
-    <h2>32 PMU services <span id="version_label" class="muted"></span></h2>
+    <h2>45 PMU services <span id="version_label" class="muted"></span></h2>
     <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
     <div class="grid" id="services"></div>
   </div>
@@ -182,40 +185,53 @@ const REPORT_TYPES = [
   { type:'SMS', kw:['sms','mobile'], required:[] },
 ];
 
-/* ---------- 32 services on one engine ---------- */
+/* ---------- 45 services on one engine ---------- */
 const SERVICES = [
-  {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status',labels:true},
-  {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'district',distinct:'college'},
-  {id:5,name:'Pending items & renewals',inputs:['AFFILIATION'],field:'district',filter:'fee_not_paid'},
-  {id:6,name:'Fee reconciliation',inputs:['FEE'],field:'status'},
-  {id:9,name:'CAG audit preparation',inputs:['AFFILIATION','FEE'],field:'status',labels:true,distinct:'college'},
-  {id:10,name:'Academic calendar management',inputs:['EXAM','AFFILIATION'],field:null,pendingNote:'Waiting for academic calendar / timetable columns'},
-  {id:12,name:'Eligibility / equivalency tracking',inputs:['CERTIFICATE'],field:'status'},
-  {id:13,name:'NEP implementation advisory',inputs:[],field:null,mock:true},
-  {id:14,name:'MIS & predictive analytics',inputs:[],field:null,mock:true},
-  {id:15,name:'Result compilation tracking',inputs:['RESULT'],field:'status'},
-  {id:20,name:'Panel & device health (inventory)',inputs:['DEVICE'],field:'district'},
-  {id:21,name:'Content monitoring (panel watch)',inputs:['DEVICE'],field:null,deviceHealth:true},
-  {id:42,name:'Device distribution by college',inputs:['DEVICE'],field:'college'},
-  {id:23,name:'Data privacy / IT Act compliance',inputs:['AUDIT'],field:null,audit:true},
-  {id:25,name:'District coordination review',inputs:['AFFILIATION','RESULT'],field:'district'},
-  {id:26,name:'Board meeting support',inputs:['AFFILIATION','RESULT','FEE'],field:'status',labels:true,executive:true},
-  {id:27,name:'Hall ticket tracking',inputs:['EXAM'],field:'status'},
-  {id:28,name:'Exam centre allocation analysis',inputs:['EXAM'],field:'centre'},
-  {id:29,name:'Invigilator deployment roster',inputs:['EXAM'],field:'status'},
-  {id:31,name:'Recount / revaluation tracking',inputs:['EXAM'],field:'status'},
-  {id:32,name:'Supplementary exam cycle',inputs:['RESULT','EXAM'],field:'status'},
-  {id:33,name:'Affiliation document review',inputs:['AFFILIATION','INFRASTRUCTURE'],field:'college',filter:'fee_not_paid'},
-  {id:34,name:'Practical / vocational scheduling',inputs:['EXAM'],field:'status'},
-  {id:36,name:'Data quality & intake reconciliation',inputs:['ADMISSION'],field:'status'},
-  {id:37,name:'Staffing & subject-mapping gap',inputs:['TEACHER'],field:'status'},
-  {id:38,name:'Certificate backlog',inputs:['CERTIFICATE'],field:'status'},
-  {id:39,name:'Welfare & scheme coverage',inputs:['WELFARE'],field:'status'},
-  {id:40,name:'Exam logistics detail',inputs:['EXAM'],field:'centre'},
-  {id:41,name:'Fee & payment status',inputs:['FEE'],field:'status'},
-  {id:43,name:'Procurement price variance',inputs:['PRICE'],field:'item'},
-  {id:44,name:'Inventory & stock movement',inputs:['INVENTORY'],field:'item'},
-  {id:45,name:'Contract & vendor performance',inputs:['CONTRACT'],field:'status'},
+  {id:1,name:'Single point of contact helpdesk',inputs:[],field:null,mock:true,shape:'REF · COLLEGE · CHANNEL · QUERY · OWNER · STATUS',ex:'REF-1001 | ABC Jr College | WhatsApp | Fee window dates | PMU-01 | OPEN'},
+  {id:2,name:'Deadline compliance monitoring',inputs:['AFFILIATION'],field:'status',labels:true,shape:'COLLEGE · DISTRICT · DEADLINE TYPE · DUE DATE · STATUS',ex:'ABC Jr College | Guntur | Fee window | 2026-03-31 | PENDING'},
+  {id:3,name:'Query resolution & escalation',inputs:[],field:null,mock:true,shape:'REF · CAUSE · OWNER · SLA DUE · STATUS',ex:'REF-1042 | Photo missing | PMU-02 | 2026-03-10 | ESCALATED TO BIE'},
+  {id:4,name:'College performance reporting',inputs:['RESULT','AFFILIATION'],field:'district',distinct:'college',shape:'COLLEGE · DISTRICT · EXAM METRIC · AFFILIATION STATUS',ex:'ABC Jr College | Guntur | Pass% 84.2 | NO DEFICIENCY'},
+  {id:5,name:'Pending items & renewals',inputs:['AFFILIATION'],field:'district',filter:'fee_not_paid',shape:'COLLEGE · DISTRICT · PENDING ITEM · DUE · STATUS',ex:'ABC Jr College | Guntur | Fee not paid | 2026-03-31 | FEE_NOT_PAID'},
+  {id:6,name:'Fee reconciliation',inputs:['FEE'],field:'status',shape:'COLLEGE · STUDENT · AMOUNT DUE · AMOUNT PAID · STATUS',ex:'ABC Jr College | R2026001 | 1200 | 0 | UNPAID'},
+  {id:7,name:'Fund utilisation tracking',inputs:[],field:null,mock:true,shape:'COLLEGE · SANCTIONED HEAD · SANCTIONED · SPENT · VARIANCE',ex:'ABC Jr College | Lab equipment | 500000 | 462000 | -38000'},
+  {id:8,name:'RTI response preparation',inputs:[],field:null,mock:true,shape:'RTI NO · SUBJECT · PAGE REFS · STATUS',ex:'RTI/2026/114 | Affiliation fees | pp. 12-18 | DRAFT FOR SIGN-OFF'},
+  {id:9,name:'CAG audit preparation',inputs:['AFFILIATION','FEE'],field:'status',labels:true,distinct:'college',shape:'COLLEGE · DISTRICT · AUDIT ITEM · STATUS',ex:'ABC Jr College | Guntur | Fee receipt trail | DOCUMENTED'},
+  {id:10,name:'Academic calendar management',inputs:['EXAM','AFFILIATION'],field:null,pendingNote:'Waiting for academic calendar / timetable columns',shape:'ACADEMIC YEAR · TERM · EVENT · START · END',ex:'2026-27 | Term I | Commencement | 2026-06-01 | 2026-10-31'},
+  {id:11,name:'ABC / credit transfer tracking',inputs:[],field:null,mock:true,shape:'STUDENT · COLLEGE · CREDITS SENT · CREDITS RECEIVED · SLA DAYS · STATUS',ex:'R2026001 | ABC Jr College | 24 | 0 | 45 | STUCK BEYOND SLA'},
+  {id:12,name:'Eligibility / equivalency tracking',inputs:['CERTIFICATE'],field:'status',shape:'STUDENT · COLLEGE · CERTIFICATE TYPE · STATUS',ex:'R2026001 | ABC Jr College | Equivalency | PENDING'},
+  {id:13,name:'NEP implementation advisory',inputs:[],field:null,mock:true,shape:'STUDENT · CREDITS EARNED · PROGRAMME · PROGRESS',ex:'R2026001 | 42 of 60 | BSc | 70%'},
+  {id:14,name:'MIS & predictive analytics',inputs:[],field:null,mock:true,shape:'COLLEGE · YEAR · ENROLMENT · DROPOUT RISK',ex:'ABC Jr College | 2025-26 | 812 | HIGH'},
+  {id:15,name:'Result compilation tracking',inputs:['RESULT'],field:'status',shape:'COLLEGE · EXAM · RESULT STATUS · COMPILED ON',ex:'ABC Jr College | Inter II Year | COMPILED | 2026-04-22'},
+  {id:16,name:'BIGRS grievance management',inputs:[],field:null,mock:true,shape:'GRNO · CATEGORY · DISTRICT · RECEIVED · DISPOSED · SLA',ex:'GR-2026-0871 | Hall ticket | Guntur | 24 | 19 | 2 OPEN > SLA'},
+  {id:17,name:'Circular issuance & read-receipt tracking',inputs:[],field:null,mock:true,shape:'CIRCULAR NO · SUBJECT · ISSUED TO · ACK ON · REMINDER',ex:'CIR/2026/41 | Exam fee schedule | 642 colleges | 588 ack | 54 reminded'},
+  {id:18,name:'SMS / Email / WhatsApp blast tracking',inputs:[],field:null,mock:true,shape:'BLAST ID · CHANNEL · RECIPIENTS · DELIVERED · FAILED · RATE',ex:'BL-2026-019 | SMS | 642 | 631 | 11 | 98.3%'},
+  {id:19,name:'DigiLocker / Manabadi / WhatsApp publish SLA',inputs:[],field:null,mock:true,shape:'RESULT BATCH · TARGET · PUBLISHED ON · SLA HOURS · STATUS',ex:'Inter 2026 Regular | DigiLocker | 2026-04-28 | 24 | DELAYED'},
+  {id:20,name:'Panel & device health (inventory)',inputs:['DEVICE'],field:'district',shape:'DISTRICT · MANDAL · COLLEGE CODE · UDISE CODE · COLLEGE NAME · PRINCIPAL NAME · PHNO · SERIAL NO. OF IFP · DEVICE NAME · IFP MODEL',ex:'Guntur | Guntur U | 1001 | 28120301201 | ABC Jr College | S. Rao | 98480xxxxx | IFP-10023 | IFP-65 | Lenovo'},
+  {id:21,name:'Content monitoring (panel watch)',inputs:['DEVICE'],field:null,deviceHealth:true,shape:'DEVICE INVENTORY COLUMNS + POWER STATE · CONTENT TITLE · AFTER HOURS',ex:'IFP-10023 | ABC Jr College | ON | Class 10 Maths | No'},
+  {id:22,name:'CGG system health monitoring',inputs:[],field:null,mock:true,shape:'SYSTEM · CHECK TIME · UPTIME % · STATUS',ex:'Admissions portal | 2026-05-01 09:00 | 99.95 | HEALTHY'},
+  {id:23,name:'Data privacy / IT Act compliance',inputs:['AUDIT'],field:null,audit:true,shape:'TIMESTAMP · USER · ACTION · TABLE (PMU access log, no upload)',ex:'2026-05-01 10:12 | bie.tester@niadat.com | INSERT | datasets'},
+  {id:24,name:'Vendor SLA tracking',inputs:[],field:null,mock:true,shape:'VENDOR · SERVICE · SLA TARGET · ACTUAL · BREACH · ESCALATION',ex:'TeleSign | SMS gateway | 99.5% | 97.1% | YES | L2 OPEN'},
+  {id:25,name:'District coordination review',inputs:['AFFILIATION','RESULT'],field:'district',shape:'COLLEGE · DISTRICT · ACTION ITEM · OWNER · DUE',ex:'ABC Jr College | Guntur | Deficiency reply | District officer | 2026-03-15'},
+  {id:26,name:'Board meeting support',inputs:['AFFILIATION','RESULT','FEE'],field:'status',labels:true,executive:true,shape:'COLLEGE · DISTRICT · METRIC · STATUS · FLAG',ex:'ABC Jr College | Guntur | Fee paid 62% | WATCH | RED'},
+  {id:27,name:'Hall ticket tracking',inputs:['EXAM'],field:'status',shape:'STUDENT · ROLL NO · COLLEGE · HALL TICKET · STATUS',ex:'R2026001 | 26010001 | ABC Jr College | HT-26010001 | ISSUED'},
+  {id:28,name:'Exam centre allocation analysis',inputs:['EXAM'],field:'centre',shape:'CENTRE · DISTRICT · COLLEGES ALLOTTED · CANDIDATES · CAPACITY',ex:'CH-14 Guntur | Guntur | 6 | 480 | 500'},
+  {id:29,name:'Invigilator deployment roster',inputs:['EXAM'],field:'status',shape:'CENTRE · DATE · INVIGILATOR · SUBJECT · STATUS',ex:'CH-14 | 2026-03-15 | K. Reddy | Paper I | CONFIRMED'},
+  {id:30,name:'Question paper security monitoring',inputs:[],field:null,mock:true,shape:'PAPER CODE · HANDOFF FROM · HANDOFF TO · TIMESTAMP · LOG PRESENT',ex:'INT-MATH-P2 | Custodian A | CH-14 | 2026-03-15 08:55 | YES'},
+  {id:31,name:'Recount / revaluation tracking',inputs:['EXAM'],field:'status',shape:'ROLL NO · SUBJECT · REQUESTED ON · STATUS',ex:'26010001 | Chemistry | 2026-04-30 | UNDER PROCESS'},
+  {id:32,name:'Supplementary exam cycle',inputs:['RESULT','EXAM'],field:'status',shape:'COLLEGE · STUDENT · SUBJECT · STATUS',ex:'ABC Jr College | R2026014 | Physics | APPLIED'},
+  {id:33,name:'Affiliation document review',inputs:['AFFILIATION','INFRASTRUCTURE'],field:'college',filter:'fee_not_paid',shape:'COLLEGE · DISTRICT · DOCUMENT · STATUS',ex:'ABC Jr College | Guntur | Inspection report | MISSING'},
+  {id:34,name:'Practical / vocational scheduling',inputs:['EXAM'],field:'status',shape:'COLLEGE · SUBJECT · BATCH DATE · STATUS',ex:'ABC Jr College | Botany | 2026-03-20 | SCHEDULED'},
+  {id:35,name:'Sports / extracurricular scheduling',inputs:[],field:null,mock:true,shape:'EVENT · DATE · VENUE · PARTICIPANTS · BOOKING STATUS',ex:'District volleyball meet | 2026-08-12 | Guntur stadium | 8 teams | BOOKED'},
+  {id:36,name:'Data quality & intake reconciliation',inputs:['ADMISSION'],field:'status',shape:'STUDENT · ADMISSION ID · FIELD · STATUS',ex:'R2026001 | ADM-2026-1147 | Mobile | VALIDATED'},
+  {id:37,name:'Staffing & subject-mapping gap',inputs:['TEACHER'],field:'status',shape:'COLLEGE · SUBJECT · SANCTIONED · AVAILABLE · GAP',ex:'ABC Jr College | Mathematics | 3 | 2 | -1'},
+  {id:38,name:'Certificate backlog',inputs:['CERTIFICATE'],field:'status',shape:'COLLEGE · CERTIFICATE TYPE · PENDING COUNT · OLDEST AGE (DAYS)',ex:'ABC Jr College | Migration | 27 | 46'},
+  {id:39,name:'Welfare & scheme coverage',inputs:['WELFARE'],field:'status',shape:'COLLEGE · SCHEME · ELIGIBLE · COVERED · STATUS',ex:'ABC Jr College | Post-matric scholarship | 140 | 118 | 84%'},
+  {id:40,name:'Exam logistics detail',inputs:['EXAM'],field:'centre',shape:'CENTRE · DATE · REQUIREMENT · STATUS',ex:'CH-14 | 2026-03-15 | Seating plan | READY'},
+  {id:41,name:'Fee & payment status',inputs:['FEE'],field:'status',shape:'STUDENT · COLLEGE · AMOUNT · MODE · STATUS',ex:'R2026001 | ABC Jr College | 1200 | UPI | PAID'},
+  {id:42,name:'Device distribution by college',inputs:['DEVICE'],field:'college',shape:'DISTRICT · MANDAL · COLLEGE CODE · UDISE CODE · COLLEGE NAME · PRINCIPAL NAME · PHNO · SERIAL NO. OF IFP · DEVICE NAME · IFP MODEL',ex:'Guntur | Guntur U | 1001 | 28120301201 | ABC Jr College | S. Rao | 98480xxxxx | IFP-10023 | IFP-65 | Lenovo'},
+  {id:43,name:'Procurement price variance',inputs:['PRICE'],field:'item',shape:'ITEM · PO NO · QUOTED · ACTUAL · VARIANCE %',ex:'Lab reagent | PO/2026/77 | 420 | 468 | +11.4%'},
+  {id:44,name:'Inventory & stock movement',inputs:['INVENTORY'],field:'item',shape:'ITEM · OPENING · CLOSING · CONSUMPTION',ex:'A4 paper (reams) | 320 | 268 | 52'},
+  {id:45,name:'Contract & vendor performance',inputs:['CONTRACT'],field:'status',shape:'VENDOR · CONTRACT · MILESTONE · DUE · STATUS',ex:'SkyNet Infra | CTR/2026/09 | Panel installation | 2026-06-30 | ON TRACK'},
 ];
 
 /* ---------- pure functions ---------- */
@@ -510,6 +526,7 @@ async function renderServices(){
     const card=document.createElement('div'); card.className='svc';
     let html='<h3>'+svc.id+' · '+esc(svc.name)+'<span class="badge '+badge+'">'+res.status+'</span></h3>';
     html+='<div class="muted">'+esc(res.note)+'</div>';
+    if(svc.shape) html+='<details class="shape"><summary>Data shape — employee upload / consultant read-only</summary><div class="muted"><b>Columns:</b> '+esc(svc.shape)+'</div><div class="muted"><b>Example row:</b> '+esc(svc.ex)+'</div></details>';
     const cmp=serviceCache[svc.id].cmp;
     const labs=svcLabels(svc);
     html+='<table><tr><th>'+esc(labs.groupLabel)+'</th><th>'+esc(labs.countLabel)+(cmp?' (v'+cmp.curV+')':'')+'</th>'+(cmp?'<th>'+esc(labs.countLabel)+' (v'+cmp.prevV+')</th><th>Δ</th>':'')+'</tr>';
@@ -814,11 +831,12 @@ async function renderDashboard(){
   const notKnown=logs.filter(x=>x.status==='NOT_KNOWN').length;
   const ticketed=logs.filter(x=>x.status==='TICKET').length;
 
-  el('dashboard_tiles').innerHTML=
+  el('dashboard_tiles').innerHTML='<div class="tiles">'+
     '<div class="tile"><div class="v">'+total+'</div><div class="l">Queries</div></div>'+
     '<div class="tile"><div class="v">'+answered+'</div><div class="l">Answered</div></div>'+
     '<div class="tile warn"><div class="v">'+notKnown+'</div><div class="l">Not Known</div></div>'+
-    '<div class="tile warn"><div class="v">'+ticketed+'</div><div class="l">Tickets Raised</div></div>';
+    '<div class="tile warn"><div class="v">'+ticketed+'</div><div class="l">Tickets Raised</div></div>'+
+    '</div>';
 
     const noteParts=[];
     if(datasets.length) noteParts.push(datasets.length+' report(s) uploaded');
@@ -830,7 +848,7 @@ async function renderDashboard(){
     CATEGORIES.forEach(c=>catCounts[c]=0);
     logs.forEach(r=>{ if(r.category && catCounts[r.category]!==undefined) catCounts[r.category]++; });
     const catHtml=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).map(r=>'<div class="tile"><div class="v">'+r[1]+'</div><div class="l">'+esc(r[0])+'</div></div>').join('');
-    el('dashboard_tiles').innerHTML+='<div class="dashboard-sub"><h3 style="margin-top:10px">Queries by category</h3><div class="tiles">'+catHtml+'</div></div>';
+    el('dashboard_tiles').innerHTML+='<h3 style="margin-top:14px">Queries by category</h3><div class="tiles">'+catHtml+'</div>';
 }
 
 /* chatbot engine moved to chatbot_engine.js */
@@ -886,7 +904,7 @@ function selfTest(){
   ok(groupRows([{headers:['College','Affiliation Status'],rows:[{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'},{College:'A','Affiliation Status':'fee_not_paid_for_original_sections'}]}],'status',{labels:true,distinct:'college'}).groups['Original sections — FEE NOT PAID (action required)']===1,'distinct college count per group');
   ok(distinctValues([{A:'x'},{A:'y'},{A:'x'}],'A').length===2,'distinct values helper');
   ok(deviceColumns(['District','Serial No. of IFP','IFP Model','Power State','Content Title']).power==='Power State','detect device health column');
-  ok(SERVICES.length===32,'32 services registered');
+  ok(SERVICES.length===45,'45 services registered');
   el('selftest_out').textContent=out.join('\n');
 }
 el('signin').onclick=signIn; el('signout').onclick=signOut;

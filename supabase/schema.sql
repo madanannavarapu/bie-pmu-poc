@@ -125,7 +125,20 @@ insert into public.service_registry (service_id, name, status, report_types) val
 (38,'Certificate backlog','CONDITIONAL',array['CERTIFICATE']),
 (39,'Welfare & scheme coverage','CONDITIONAL',array['WELFARE']),
 (40,'Exam logistics detail','CONDITIONAL',array['EXAM']),
-(41,'Fee & payment status','CONDITIONAL',array['FEE'])
+(41,'Fee & payment status','CONDITIONAL',array['FEE']),
+(1,'Single point of contact helpdesk','MOCK',array[]::text[]),
+(3,'Query resolution & escalation','MOCK',array[]::text[]),
+(7,'Fund utilisation tracking','MOCK',array[]::text[]),
+(8,'RTI response preparation','MOCK',array[]::text[]),
+(11,'ABC / credit transfer tracking','MOCK',array[]::text[]),
+(16,'BIGRS grievance management','MOCK',array[]::text[]),
+(17,'Circular issuance & read-receipt tracking','MOCK',array[]::text[]),
+(18,'SMS / Email / WhatsApp blast tracking','MOCK',array[]::text[]),
+(19,'DigiLocker / Manabadi / WhatsApp publish SLA','MOCK',array[]::text[]),
+(22,'CGG system health monitoring','MOCK',array[]::text[]),
+(24,'Vendor SLA tracking','MOCK',array[]::text[]),
+(30,'Question paper security monitoring','MOCK',array[]::text[]),
+(35,'Sports / extracurricular scheduling','MOCK',array[]::text[])
 on conflict (service_id) do update set
   name = excluded.name, status = excluded.status, report_types = excluded.report_types;
 
