@@ -108,6 +108,53 @@
   </div>
 
   <div class="card">
+    <h2>Management Intelligence Dashboard</h2>
+    <p class="muted">District-wise &amp; service-wise intelligence from uploaded data.</p>
+    <div class="dashboard-grid">
+      <div class="d-card">
+        <h3>Total Queries</h3><div class="d-metric" id="chat_total">-</div><div class="d-metric-sub">Queries raised</div>
+      </div>
+      <div class="d-card">
+        <h3>Answered</h3><div class="d-metric" id="chat_answered">-</div><div class="d-metric-sub">Resolved from KB</div>
+      </div>
+      <div class="d-card">
+        <h3>Not Known</h3><div class="d-metric" id="chat_notknown">-</div><div class="d-metric-sub">No answer found</div>
+      </div>
+      <div class="d-card">
+        <h3>Tickets Raised</h3><div class="d-metric" id="chat_tickets">-</div><div class="d-metric-das">Escalated to BIE</div>
+      </div>
+      <div class="d-card">
+        <h3>Datasets Uploaded</h3><div class="d-metric" id="ds_count">-</div><div class="d-metric-sub">Report files</div>
+      </div>
+      <div class="d-card">
+        <h3>Services Live</h3><div class="d-metric" id="svc_count">-</div><div class="d-metric-sub">Services active</div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid" style="margin-top:14px">
+      <div class="d-card">
+        <h3>Service Status Distribution</h3>
+        <canvas id="svcChart" height="240"></canvas>
+      </div>
+      <div class="d-card">
+        <h3>Query Status Distribution</h3>
+        <canvas id="chatChart" height="240"></canvas>
+      </div>
+    </div>
+
+    <div class="dashboard-grid" style="margin-top:14px">
+      <div class="d-card">
+        <h3>Uploads by Report Type</h3>
+        <canvas id="dsChart" height="240"></canvas>
+      </div>
+      <div class="d-card">
+        <h3>Daily Query Volume</h3>
+        <canvas id="timeChart" height="240"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>32 PMU services <span id="version_label" class="muted"></span></h2>
     <p class="muted">Statuses: DATA AVAILABLE · CONDITIONAL · MOCK. A card existing is not proof of implementation.</p>
     <div class="grid" id="services"></div>
@@ -130,7 +177,16 @@
 
 <script src="vendor/supabase.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  /* Dashboard charts */
+  .dashboard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+  .d-card{background:#fff;border:1px solid #dce4ec;border-radius:8px;padding:14px;margin-bottom:14px}
+  .d-card h3{font-size:13px;color:#0b2e4f;margin:0 0 10px}
+  .d-metric{font-size:26px;font-weight:700;color:#0b2e4f}
+  .d-metric-sub{font-size:12px;color:#5a6b7b}
+  canvas{max-width:100%;height:auto!important}
+</style>
 if (typeof supabase === 'undefined' || typeof XLSX === 'undefined') {
   document.body.insertAdjacentHTML('afterbegin',
     '<div style="background:#b45309;color:#fff;padding:14px;font:14px sans-serif">PMU libraries did not load. Hard-refresh (Ctrl+F5) or tell the administrator.</div>');
@@ -778,6 +834,45 @@ async function downloadReport(){
   await audit('EXPORT',null,'requested report: '+r.title);
 }
 
+/* ---------- Management dashboard charts ---------- */
+async function renderDashboard(){
+  try{
+    const {data:datasets,error:dErr}=await sb.from('datasets').select('report_type,file_name,row_count,created_at');
+    const {data:svc,error:sErr}=await sb.from('service_registry').select('service_id,name,status');
+    const {data:logs,error:lErr}=await sb.from('chat_log').select('status,created_at');
+
+    // Dashboard tiles
+    el('ds_count').textContent=datasets?datasets.length:0;
+    el('svc_count').textContent=svc?svc.length:0;
+    el('chat_total').textContent=logs?logs.length:0;
+    el('chat_answered').textContent=logs?logs.filter(x=>x.status==='ANSWERED').length:0;
+    el('chat_notknown').textContent=logs?logs.filter(x=>x.status==='NOT_KNOWN').length:0;
+    el('chat_tickets').textContent=logs?logs.filter(x=>x.status==='TICKET').length:0;
+
+    // Service status chart
+    const svcCounts={};
+    (svc||[]).forEach(r=>{svcCounts[r.status]=(svcCounts[r.status]||0)+1;});
+    new Chart(el('svcChart'),{type:'doughnut',data:{labels:Object.keys(svcCounts),datasets:[{data:Object.values(svcCounts),backgroundColor:['#123e68','#3d86c0','#a9861b']}]},options:{plugins:{title:{display:true,text:'Service Status'},legend:{position:'bottom'}},responsive:true,maintainAspectRatio:false}});
+
+    // Query status chart
+    const logCounts={};
+    (logs||[]).forEach(r=>{logCounts[r.status]=(logCounts[r.status]||0)+1;});
+    new Chart(el('chatChart'),{type:'pie',data:{labels:Object.keys(logCounts),datasets:[{data:Object.values(logCounts),backgroundColor:['#123e68','#3d86c0','#a9861b']}]},options:{plugins:{title:{display:true,text:'Query Status'},legend:{position:'bottom'}},responsive:true,maintainAspectRatio:false}});
+
+    // Datasets by type
+    const dsCounts={};
+    (datasets||[]).forEach(r=>{dsCounts[r.report_type]=(dsCounts[r.report_type]||0)+1;});
+    new Chart(el('dsChart'),{type:'bar',data:{labels:Object.keys(dsCounts),datasets:[{data:Object.values(dsCounts),backgroundColor:'#123e68'}]},options:{plugins:{title:{display:true,text:'Uploads by Report Type'}},responsive:true,maintainAspectRatio:false}});
+
+    // Daily query volume (last 7 days)
+    const daily={};
+    (logs||[]).forEach(r=>{const d=r.created_at.slice(0,10);daily[d]=(daily[d]||0)+1;});
+    const last7=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6-i);return d.toISOString().slice(0,10);});
+    const dailyVals=last7.map(d=>daily[d]||0);
+    new Chart(el('timeChart'),{type:'line',data:{labels:last7.map(d=>d.slice(5)),datasets:[{data:dailyVals,borderColor:'#123e68',fill:false,tension:0.3}]},options:{plugins:{title:{display:true,text:'Queries per Day (last 7 days)'}},responsive:true,maintainAspectRatio:false}});
+  }catch(e){console.error('Dashboard error',e);}
+}
+
 /* chatbot engine moved to chatbot_engine.js */
 
 /* ---------- auth / UI ---------- */
@@ -807,7 +902,7 @@ async function signOut(){ await sb.auth.signOut(); }
 function showApp(user){
   currentUser=user; el('login').hidden=true; el('app').hidden=false;
   el('data_card').hidden=false; el('chat_card').hidden=false; el('who').textContent=user.email;
-  refreshAll(); window.Chatbot && Chatbot.onShow();
+  refreshAll(); window.Chatbot && Chatbot.onShow(); renderDashboard();
 }
 function showLogin(){
   currentUser=null; el('login').hidden=false; el('app').hidden=true;
