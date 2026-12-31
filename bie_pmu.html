@@ -805,7 +805,7 @@ async function renderDashboard(){
     if(s)svc=s;
   }catch(e){console.error('service_registry error:',e.message);}
   try{
-    const {data:l}=await sb.from('chat_log').select('status,created_at');
+    const {data:l}=await sb.from('chat_log').select('status,created_at,category');
     if(l)logs=l;
   }catch(e){console.error('chat_log error:',e.message);}
 
