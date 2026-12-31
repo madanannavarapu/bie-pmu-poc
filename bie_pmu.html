@@ -86,14 +86,24 @@
   </div>
 
   <div class="card" id="chat_card" hidden>
-    <h2>BIEAP Virtual Assistant <span class="muted">(knowledge base — Supabase)</span></h2>
-    <p class="muted">Answers from approved knowledge_docs + verified public facts; unknown or personal → ticket.</p>
-    <div id="chat_msgs" style="max-height:220px;overflow-y:auto;border:1px solid #dce4ec;border-radius:6px;padding:8px;background:#fbfdff"></div>
-    <div class="row" style="display:flex;gap:6px;margin-top:8px">
+    <h2>BIEAP Virtual Assistant <span class="muted">(Supabase knowledge base)</span>
+      <button class="ghost" id="chat_lang" style="float:right">తెలుగు</button></h2>
+    <p class="muted">Cited answers from approved knowledge_docs + verified public facts; unknown or personal → ticket. No redirects.</p>
+    <div class="chips" id="chat_chips" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div>
+    <div id="chat_deadlines" style="margin:6px 0"></div>
+    <div id="chat_msgs" style="max-height:260px;overflow-y:auto;border:1px solid #dce4ec;border-radius:6px;padding:8px;background:#fbfdff"></div>
+    <div style="display:flex;gap:6px;margin-top:8px">
       <input id="chat_q" placeholder="e.g. How many Government Junior Colleges are in AP?" style="flex:1;padding:8px;border:1px solid #c7d2de;border-radius:5px">
       <button id="chat_send">Ask</button>
     </div>
     <div id="chat_count" class="muted" style="margin-top:6px"></div>
+    <details style="margin-top:10px">
+      <summary class="muted" style="cursor:pointer">Add approved document / Q&amp;A to knowledge base</summary>
+      <input id="chat_ing_src" placeholder="Source name + date/expiry" style="width:100%;margin-top:6px;padding:7px;border:1px solid #c7d2de;border-radius:5px">
+      <textarea id="chat_ing_text" rows="4" style="width:100%;box-sizing:border-box;margin-top:6px;padding:7px;border:1px solid #c7d2de;border-radius:5px" placeholder="Q: ... / A: ... blocks, or one fact per line"></textarea>
+      <div style="display:flex;gap:6px;margin-top:6px"><button id="chat_ing_add">Add to knowledge_docs</button><button class="ghost" id="chat_eval">Run sample eval</button></div>
+      <div id="chat_ing_out" class="muted"></div>
+    </details>
   </div>
 
   <div class="card">
@@ -765,62 +775,7 @@ async function downloadReport(){
   await audit('EXPORT',null,'requested report: '+r.title);
 }
 
-/* ---------- chatbot (Supabase-backed, Stage 1) ---------- */
-const CHAT_KB = [
-  {v:['government junior colleges'],a:'475 Government Junior Colleges under BIE.',src:'AP SES 2024-25 p.199'},
-  {v:['aided junior colleges'],a:'44 Aided Junior Colleges.',src:'AP SES 2024-25 p.199'},
-  {v:['private junior colleges'],a:'2,535 Private Un-Aided + 729 other Government colleges.',src:'AP SES 2024-25 p.199'},
-  {v:['intermediate students','student enrollment'],a:'10,72,311 Intermediate students in AP (2024-25).',src:'AP SES 2024-25 p.199'},
-  {v:['pass percentage','gjc pass percentage'],a:'GJC pass %: 38% 1st year, 58% 2nd year.',src:'AP SES 2024-25 p.200'},
-  {v:['courses','course groups','how many courses','groups','subject groups'],a:'Four groups: MPC, BIPC, MEC, CEC (52,160 APMS seats).',src:'AP SES 2024-25 p.184'},
-  {v:['admission procedure','how to apply for admission'],a:'UNVERIFIED — follow the current BIE admission notification.',src:'BIE Admission Notification [SAMPLE]'},
-  {v:['fee','fees','fee payment'],a:'UNVERIFIED — fee heads and due dates in the current fee circular.',src:'BIE Fee Circular [SAMPLE]'},
-  {v:['certificate','certificates'],a:'UNVERIFIED — certificate applications per notified rules.',src:'BIE Certificate Manual [SAMPLE]'},
-  {v:['timetable','exam schedule'],a:'UNVERIFIED — timetables in the official exam notification.',src:'BIE Exam Notification [SAMPLE]'},
-  {v:['total colleges','how many colleges'],a:'3,783 colleges (475 Govt + 44 Aided + 2,535 Private + 729 other Govt).',src:'AP SES 2024-25 p.199'}
-];
-function chatToken(q){return String(q).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2);}
-function chatAnswer(q){
-  const s=q.toLowerCase();
-  if(/password|otp/.test(s))return {status:'ANSWERED',text:'Never share your password or OTP with anyone.',src:'security rule'};
-  if(/(question paper|answer key)/.test(s))return {status:'NOT_KNOWN',text:'Question-paper/answer-key content is never provided in chat.'};
-  const qt=new Set(chatToken(q)); let best=null,bestScore=0;
-  CHAT_KB.forEach(k=>{k.v.forEach(v=>{const vt=chatToken(v);const h=vt.filter(t=>qt.has(t)).length;const sc=h/Math.max(1,Math.sqrt(vt.length));if(sc>bestScore){bestScore=sc;best=k;}});});
-  const personal=/\bmy\s+(hall ticket|result|marks|certificate|fee|status)|show my|check my|\broll\s*(no\.?|number)/.test(s);
-  if(personal)return {status:'TICKET',text:'Personal status requires identity validation and an approved BIE data source.',src:''};
-  if(/complaint|not working|stuck|raise ticket/.test(s))return {status:'TICKET',text:'Complaint registered for BIE follow-up.',src:''};
-  if(best&&bestScore>=0.55)return {status:'ANSWERED',text:best.a,src:best.src};
-  return {status:'NOT_KNOWN',text:'Not found in supplied BIE documents. Contact BIE or raise a ticket.'};
-}
-async function chatSend(){
-  const q=el('chat_q').value.trim(); if(!q||!currentUser)return;
-  const r=chatAnswer(q);
-  await sb.from('chat_log').insert({uploader:currentUser.id,channel:'web',question:q,status:r.status,category:'General',source_doc:r.src||null});
-  let ref=null;
-  if(r.status==='TICKET'){
-    const {count}=await sb.from('tickets').select('*',{count:'exact',head:true});
-    ref='BIE-2026-'+String((count||0)+1).padStart(4,'0');
-    await sb.from('tickets').insert({uploader:currentUser.id,ref_no:ref,category:'Chatbot',description:q,status:'OPEN',escalation_level:'Chat/PMU desk',sla:'24 hours'});
-  }
-  await audit('CHAT',null, r.status+' '+q.slice(0,120));
-  const d=document.createElement('div');
-  d.innerHTML='<div class="muted">Q: '+esc(q)+'</div><div style="margin:4px 0">['+esc(r.status)+'] '+esc(r.text)+(r.src?' <span class="muted">('+esc(r.src)+')</span>':'')+(ref?' <span class="muted">ref '+esc(ref)+'</span>':'')+'</div>';
-  el('chat_msgs').appendChild(d); el('chat_q').value='';
-  await renderChatCount();
-}
-async function renderChatCount(){
-  try{
-    const q=await Promise.all([
-      sb.from('chat_log').select('*',{count:'exact',head:true}),
-      sb.from('chat_log').select('*',{count:'exact',head:true}).eq('status','ANSWERED'),
-      sb.from('chat_log').select('*',{count:'exact',head:true}).eq('status','NOT_KNOWN'),
-      sb.from('chat_log').select('*',{count:'exact',head:true}).eq('status','TICKET')
-    ]);
-    el('chat_count').textContent='Total '+q[0].count+' · Answered '+q[1].count+' · Not known '+q[2].count+' · Ticketed '+q[3].count;
-  }catch(e){}
-}
-el('chat_send').onclick=chatSend;
-el('chat_q').onkeydown=e=>{if(e.key==='Enter')chatSend();};
+/* chatbot engine moved to chatbot_engine.js */
 
 /* ---------- auth / UI ---------- */
 async function signIn(){
@@ -849,7 +804,7 @@ async function signOut(){ await sb.auth.signOut(); }
 function showApp(user){
   currentUser=user; el('login').hidden=true; el('app').hidden=false;
   el('data_card').hidden=false; el('chat_card').hidden=false; el('who').textContent=user.email;
-  refreshAll(); renderChatCount();
+  refreshAll(); window.Chatbot && Chatbot.onShow();
 }
 function showLogin(){
   currentUser=null; el('login').hidden=false; el('app').hidden=true;
@@ -888,5 +843,6 @@ sb.auth.onAuthStateChange((_e,s)=>{if(s&&s.user)showApp(s.user);else showLogin()
 sb.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.user)showApp(data.session.user);else showLogin();});
 checkConnection();
 </script>
+<script src="chatbot_engine.js"></script>
 </body>
 </html>
